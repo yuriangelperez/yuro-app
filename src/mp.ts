@@ -39,9 +39,12 @@ export async function conectarMp(): Promise<'ok' | 'cancelado' | 'redirigido'> {
   return 'ok';
 }
 
-// desde (YYYY-MM-DD): pide el reporte desde ese día en vez de solo los últimos 2 días
-export const sincronizarMp = (desde?: string) => llamar<{ nuevos: number; estado: 'ok' | 'generando'; pidioNuevo: boolean }>('sincronizar', desde ? { desde } : {});
+// desde (YYYY-MM-DD): pide el reporte desde ese día en vez de solo los últimos 2 días; hasta (opcional): lo corta al final de ese día
+export const sincronizarMp = (desde?: string, hasta?: string) =>
+  llamar<{ nuevos: number; actualizados?: number; estado: 'ok' | 'generando'; pidioNuevo: boolean }>('sincronizar', desde ? { desde, ...(hasta ? { hasta } : {}) } : {});
 export const desconectarMp = () => llamar<{ ok: boolean }>('desconectar');
+// "Empezar de cero": conserva la conexión pero la sincronización automática arranca desde ahora
+export const reiniciarMp = () => llamar<{ ok: boolean }>('reiniciar');
 
 // Sincronización automática: si Mercado Pago está conectado y pasaron más de `cadaMin` minutos desde la última, trae lo nuevo.
 // Un solo pedido (sin esperar el reporte): si MP todavía lo está preparando, lo levanta la próxima vez.
@@ -53,7 +56,8 @@ export async function sincronizarMpAuto(cadaMin = 15): Promise<number> {
     const e = await estadoMp();
     if (!e) return 0;
     if (e.ultima_sync && Date.now() - new Date(e.ultima_sync).getTime() < cadaMin * 60_000) return 0;
-    return (await sincronizarMp()).nuevos;
+    const r = await sincronizarMp();
+    return r.nuevos + (r.actualizados ?? 0); // los corregidos también hacen falta bajarlos
   } catch {
     return 0;
   } finally {

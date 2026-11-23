@@ -1,4 +1,4 @@
-import type { Cuenta } from './proveedores';
+import { type Cuenta, esCuentaReserva } from './proveedores';
 import type { ItemAgenda, Recurrente } from './store';
 import type { Moneda } from './types';
 
@@ -64,7 +64,7 @@ export function cambioEnReservas(lista: Movimiento[], reservaIds: ReadonlySet<st
 // cubre primero con las reservas de esa moneda, y solo lo que sobra resta de lo libre. Los pagos asignados a una reserva o a una cuenta de ahorro
 // no tocan lo libre. Se calcula por moneda: una moneda sin cuentas para gastar no entra (no hay de dónde restar).
 const NO_LIBRES = new Set(['exchange', 'investment', 'savings']);
-const paraGastar = (c: Cuenta) => c.activa && !esReserva(c.nombre) && !NO_LIBRES.has(c.tipo);
+export const paraGastar = (c: Cuenta) => c.activa && !esCuentaReserva(c) && !NO_LIBRES.has(c.tipo);
 
 // porCobrar y porPagar son el total de lo pendiente (el mismo que ves en Planificados); cubierto es la parte de lo que hay que pagar que no sale de lo libre
 // cubiertoReservas: lo pendiente que se paga con las reservas · aparte: lo pendiente que sale de cuentas de ahorro (ej. Binance) o de monedas sin cuentas para gastar
@@ -101,7 +101,7 @@ export function calcularQuedaria(p: {
     const cta = cuentaDeItem(i, p.cuentas, p.recurrentes);
     suma(i.valor > 0 ? cobrar : pagar, i.moneda, Math.abs(i.valor));
     if (cta && !paraGastar(cta)) { // se cobra o paga en una reserva o cuenta de ahorro: no toca lo libre
-      if (esReserva(cta.nombre)) suma(i.valor > 0 ? cobrarReserva : pagarReserva, i.moneda, Math.abs(i.valor));
+      if (esCuentaReserva(cta)) suma(i.valor > 0 ? cobrarReserva : pagarReserva, i.moneda, Math.abs(i.valor));
       else suma(netoAhorro, i.moneda, i.valor > 0 ? -Math.abs(i.valor) : Math.abs(i.valor));
       continue;
     }

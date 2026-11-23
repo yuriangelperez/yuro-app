@@ -82,13 +82,48 @@ async function reemplazar(tabla: string, uid: string, filas: Registro[], onConfl
   }
 }
 
-type FilaCuenta = { id: string; nombre: string; proveedor_id: string | null; tipo: TipoCuenta; moneda: Moneda; saldo_inicial: number | string; activa: boolean };
-const aCuenta = (f: FilaCuenta): Cuenta => ({ id: f.id, nombre: f.nombre, proveedorId: f.proveedor_id, tipo: f.tipo, moneda: f.moneda, saldoInicial: Number(f.saldo_inicial), activa: f.activa });
-const aFilaCuenta = (c: Cuenta) => ({ id: c.id, nombre: c.nombre, proveedor_id: c.proveedorId, tipo: c.tipo, moneda: c.moneda, saldo_inicial: c.saldoInicial, activa: c.activa });
+type FilaCuenta = { id: string; nombre: string; proveedor_id: string | null; tipo: TipoCuenta; moneda: Moneda; saldo_inicial: number | string; activa: boolean; es_reserva?: boolean | null; mp_reserva_id?: string | null };
+const aCuenta = (f: FilaCuenta): Cuenta => ({
+  id: f.id, nombre: f.nombre, proveedorId: f.proveedor_id, tipo: f.tipo, moneda: f.moneda, saldoInicial: Number(f.saldo_inicial), activa: f.activa,
+  // Sin la migración la columna no viene: queda sin marcar y la app decide por el nombre
+  ...(typeof f.es_reserva === 'boolean' ? { esReserva: f.es_reserva } : {}),
+  ...(f.mp_reserva_id ? { mpReservaId: f.mp_reserva_id } : {}),
+});
+// Columnas opcionales (migraciones 20261123 y 20261125): si la base todavía no las tiene, se sube sin ellas (y no se vuelve a intentar en esta sesión)
+const faltan = new Set<'es_reserva' | 'mp_reserva_id'>();
+const aFilaCuenta = (c: Cuenta) => ({
+  id: c.id, nombre: c.nombre, proveedor_id: c.proveedorId, tipo: c.tipo, moneda: c.moneda, saldo_inicial: c.saldoInicial, activa: c.activa,
+  ...(faltan.has('es_reserva') || c.esReserva === undefined ? {} : { es_reserva: c.esReserva }),
+  ...(faltan.has('mp_reserva_id') || c.mpReservaId === undefined ? {} : { mp_reserva_id: c.mpReservaId }),
+});
+const conReintento = async (subir: () => PromiseLike<{ error: { message: string } | null }>) => {
+  let { error } = await subir();
+  for (const col of ['es_reserva', 'mp_reserva_id'] as const) {
+    if (error && !faltan.has(col) && error.message.includes(col)) { faltan.add(col); ({ error } = await subir()); }
+  }
+  fallar(error);
+};
 
-type FilaPlan = { id: string; fecha: string; concepto: string; valor: number | string; moneda: Moneda; tipo: 'Ingreso' | 'Egreso'; metodo: string; cuenta_id: string | null; categoria: string; categoria2: string; estado: Planificado['estado']; movimiento_id: string | null };
-const aPlan = (f: FilaPlan): Planificado => ({ id: f.id, fecha: f.fecha, concepto: f.concepto, valor: Number(f.valor), moneda: f.moneda, tipo: f.tipo, metodo: f.metodo, cuentaId: f.cuenta_id, categoria: f.categoria, categoria2: f.categoria2, estado: f.estado, movimientoId: f.movimiento_id });
-const aFilaPlan = (p: Planificado) => ({ id: p.id, fecha: p.fecha, concepto: p.concepto, valor: p.valor, moneda: p.moneda, tipo: p.tipo, metodo: p.metodo, cuenta_id: p.cuentaId, categoria: p.categoria, categoria2: p.categoria2, estado: p.estado, movimiento_id: p.movimientoId });
+type FilaPlan = { id: string; fecha: string; concepto: string; valor: number | string; moneda: Moneda; tipo: Planificado['tipo']; metodo: string; cuenta_id: string | null; categoria: string; categoria2: string; estado: Planificado['estado']; movimiento_id: string | null; cuotas_cumplidas?: number | null; cuotas_totales?: number | null };
+const aPlan = (f: FilaPlan): Planificado => ({
+  id: f.id, fecha: f.fecha, concepto: f.concepto, valor: Number(f.valor), moneda: f.moneda, tipo: f.tipo, metodo: f.metodo, cuentaId: f.cuenta_id, categoria: f.categoria, categoria2: f.categoria2, estado: f.estado, movimientoId: f.movimiento_id,
+  // Sin la migración de cuotas las columnas no vienen: undefined (no null) para que el store conserve las que hay en el teléfono
+  ...('cuotas_totales' in f ? { cuotasCumplidas: f.cuotas_cumplidas ?? null, cuotasTotales: f.cuotas_totales ?? null } : {}),
+});
+// Si la base todavía no tiene las columnas de cuotas, se sube sin ellas (y no se vuelve a intentar en esta sesión)
+let planSinCuotas = false;
+const aFilaPlan = (p: Planificado) => ({
+  id: p.id, fecha: p.fecha, concepto: p.concepto, valor: p.valor, moneda: p.moneda, tipo: p.tipo, metodo: p.metodo, cuenta_id: p.cuentaId, categoria: p.categoria, categoria2: p.categoria2, estado: p.estado, movimiento_id: p.movimientoId,
+  ...(planSinCuotas ? {} : { cuotas_cumplidas: p.cuotasCumplidas ?? null, cuotas_totales: p.cuotasTotales ?? null }),
+});
+const subirPlanes = async (filas: () => Record<string, unknown>[]) => {
+  const { error } = await supabase.from('planificados').upsert(filas());
+  if (error && !planSinCuotas && /cuotas_(cumplidas|totales)/.test(error.message)) {
+    planSinCuotas = true;
+    return fallar((await supabase.from('planificados').upsert(filas())).error);
+  }
+  fallar(error);
+};
 
 type FilaDeuda = { id: string; nombre: string; direccion: Deuda['direccion']; monto: number | string; moneda: Moneda; fecha: string; vencimiento: string | null; nota: string; activa: boolean };
 const aDeuda = (f: FilaDeuda): Deuda => ({ id: f.id, nombre: f.nombre, direccion: f.direccion, monto: Number(f.monto), moneda: f.moneda, fecha: f.fecha, vencimiento: f.vencimiento, nota: f.nota, activa: f.activa });
@@ -160,11 +195,11 @@ export const nube = {
   },
 
   async guardarPlanificados(uid: string, ps: Planificado[]) {
-    if (ps.length) fallar((await supabase.from('planificados').upsert(ps.map((p) => ({ ...aFilaPlan(p), user_id: uid })))).error);
+    if (ps.length) await subirPlanes(() => ps.map((p) => ({ ...aFilaPlan(p), user_id: uid })));
   },
 
   async guardarPlanificado(p: Planificado) {
-    fallar((await supabase.from('planificados').upsert(aFilaPlan(p))).error);
+    await subirPlanes(() => [aFilaPlan(p)]);
   },
 
   async borrarPlanificado(id: string) {
@@ -180,7 +215,7 @@ export const nube = {
   },
 
   async guardarCuenta(c: Cuenta) {
-    fallar((await supabase.from('cuentas').upsert(aFilaCuenta(c))).error);
+    await conReintento(() => supabase.from('cuentas').upsert(aFilaCuenta(c)));
   },
 
   // Sube las cuentas locales. Si en la nube ya hay una con el mismo nombre (sin distinguir mayúsculas) se usa esa:
@@ -196,7 +231,7 @@ export const nube = {
       if (id) remap.set(c.id, id);
       else { nuevas.push(c); porNombre.set(c.nombre.toLowerCase(), c.id); }
     }
-    if (nuevas.length) fallar((await supabase.from('cuentas').insert(nuevas.map((c) => ({ ...aFilaCuenta(c), user_id: uid })))).error);
+    if (nuevas.length) await conReintento(() => supabase.from('cuentas').insert(nuevas.map((c) => ({ ...aFilaCuenta(c), user_id: uid }))));
     return remap;
   },
 
@@ -254,6 +289,17 @@ export const nube = {
   },
 
   // ¿La cuenta ya tiene datos en la nube? (para no pisarlos desde un teléfono vacío)
+  // "Empezar de cero": borra todos tus datos en la nube. RLS ya limita cada borrado a tus filas; igual se filtra por user_id.
+  // Orden: primero lo que apunta a otras tablas (movimientos → deudas/cuentas/importaciones; planificados → movimientos/cuentas).
+  // Se conservan el perfil (sesión), la conexión con Mercado Pago y los proveedores (catálogo común).
+  async borrarTodo() {
+    const uid = await requiereSesion();
+    for (const t of ['planificados', 'movimientos', 'reservas', 'deudas', 'reglas_categoria', 'presupuestos', 'recurrentes', 'categorias', 'saldos_iniciales', 'importaciones', 'cuentas']) {
+      fallar((await supabase.from(t).delete().eq('user_id', uid)).error);
+    }
+    fallar((await supabase.from('perfiles').update({ meta_ahorro_nombre: null, meta_ahorro_monto: null, meta_ahorro_moneda: null }).eq('id', uid)).error);
+  },
+
   async tieneDatos(): Promise<boolean> {
     for (const t of ['movimientos', 'presupuestos', 'recurrentes', 'saldos_iniciales']) {
       // GET (no HEAD): una petición HEAD fallida no trae el cuerpo del error y el mensaje llega vacío.

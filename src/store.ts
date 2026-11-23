@@ -9,7 +9,7 @@ import { emparejar, type Planificado } from './planificados';
 import { aplicables, buscarRegla, type Regla } from './reglas';
 import { type EstadoReserva, estadosReservas, type Reserva } from './reservas';
 import { ajustesParaConservarSaldos, fueraDelMes, problemasDeDatos } from './mantenimiento';
-import { calcularAgenda, type ItemAgenda } from './agenda';
+import { calcularAgenda, type ItemAgenda, recurrenteOmitido } from './agenda';
 import { type Frecuencia, faltaCargar, fechasDelMes } from './recurrentes';
 import { type DepositoReserva, detectarDepositosReserva, detectarTransferencias, type ParTransferencia } from './transferencias';
 import { type Cuenta, proveedorDe, tipoSugerido } from './proveedores';
@@ -92,6 +92,7 @@ interface State {
   cumplirPlanificado: (id: string) => Promise<void>; // "ya ocurrió": carga el movimiento hoy y lo vincula
   conciliarPlanificados: () => Promise<void>;
   cumplirPlanificadoCon: (planId: string, movimientoId: string) => Promise<boolean>; // marca un planificado como cumplido por ese movimiento (false si todavía no se subió a la nube)
+  omitirRecurrente: (id: string, fecha: string) => Promise<void>; // "no se cumplió": esa vez (o ese mes) el recurrente no se lista ni se carga solo
   deshacerCumplido: (id: string) => Promise<void>; // "todavía no se cumplió": borra el movimiento y el planificado vuelve a pendiente // vincula solo los que ya llegaron (notificación, Mercado Pago, extracto, a mano)
   transferenciasDescartadas: string[]; // pares que dijiste "no es una transferencia" (solo en este dispositivo)
   descartarTransferencia: (clave: string) => void;
@@ -137,7 +138,7 @@ interface State {
   guardar: (...ms: (Omit<Movimiento, 'id'> & { id?: string })[]) => Promise<void>;
   eliminar: (m: Movimiento) => Promise<void>;
   eliminarVarios: (ms: Movimiento[]) => Promise<void>; // borra muchos con una sola sincronización
-  borrarTodoYEmpezar: () => Promise<number>; // borra movimientos, planificados y deudas y deja en cero los saldos iniciales; conserva cuentas, recurrentes, reservas, reglas y presupuestos. Devuelve cuántos movimientos borró
+  borrarTodoYEmpezar: () => Promise<{ movimientos: number; soloTelefono: boolean }>; // borra TODOS tus datos (nube y teléfono); conserva sesión, PIN, conexión con Mercado Pago y preferencias. soloTelefono: con hoja de Google, la hoja no se toca
   dejarSoloEsteMes: () => Promise<number>; // borra todo lo que no es de este mes y pasa lo borrado a los saldos iniciales; devuelve cuántos borró
   sincronizar: () => Promise<void>;
   modoLocal: boolean; // entró con "Continuar sin cuenta": usa la app solo con los datos de este teléfono
@@ -193,7 +194,10 @@ const bajarExtras = async () => {
     opcional('las reservas', () => nube.listarReservas(), s.reservas),
     opcional('las reglas', () => nube.listarReglas(), s.reglas),
   ]);
-  return { cuentas, planificados, deudas, reservas, reglas };
+  // Si la nube no trae las cuotas (falta la migración), se conservan las del teléfono
+  const locales = new Map(s.planificados.map((p) => [p.id, p]));
+  const conCuotas = planificados.map((p) => (p.cuotasTotales !== undefined ? p : { ...p, cuotasCumplidas: locales.get(p.id)?.cuotasCumplidas ?? null, cuotasTotales: locales.get(p.id)?.cuotasTotales ?? null }));
+  return { cuentas, planificados: conCuotas, deudas, reservas, reglas };
 };
 
 export const useFinanzas = create<State>()(
@@ -345,17 +349,23 @@ export const useFinanzas = create<State>()(
       },
       cumplirPlanificado: async (id) => {
         const p = get().planificados.find((x) => x.id === id);
-        if (!p || p.estado !== 'pendiente') return;
+        if (!p || p.estado === 'cumplido') return; // también desde "no se cumplió" (cancelado)
         const { cotizaciones } = get();
         const ars = convertir(p.valor, p.moneda, 'ARS', cotizaciones);
         const movId = get().nubeUid ? nuevoId() : undefined;
         await get().guardar({
           id: movId, fecha: hoyYmd(), hora: null, concepto: p.concepto, valor: p.valor, moneda: p.moneda, tipo: p.tipo, metodo: p.metodo, categoria: p.categoria, categoria2: p.categoria2,
-          cuentaId: p.cuentaId, valorArs: ars === null ? null : Math.round(ars * 100) / 100, cuotasCumplidas: null, cuotasTotales: null,
+          cuentaId: p.cuentaId, valorArs: ars === null ? null : Math.round(ars * 100) / 100, cuotasCumplidas: p.cuotasCumplidas ?? null, cuotasTotales: p.cuotasTotales ?? null,
         });
         // El movimiento recién creado es el más nuevo con ese concepto e importe
         const mov = Object.values(get().porAnio).flat().filter((m) => m.concepto === p.concepto && m.valor === p.valor && m.moneda === p.moneda && m.fecha === hoyYmd()).sort((a, b) => (b.id === movId ? 1 : 0) - (a.id === movId ? 1 : 0))[0];
         await get().guardarPlanificado({ ...p, estado: 'cumplido', movimientoId: mov && (!get().nubeUid || !get().pendientes.some((q) => q.kind === 'upsert' && q.m.id === mov.id)) ? mov.id : null });
+      },
+      omitirRecurrente: async (id, fecha) => {
+        const r = get().recurrentes.find((x) => x.id === id);
+        if (!r) return;
+        // Queda como planificado "no se cumplió" con esa fecha: la agenda y la generación automática lo saltean
+        await get().guardarPlanificado({ fecha, concepto: r.concepto, valor: r.valor, moneda: r.moneda, tipo: r.tipo, metodo: r.metodo, cuentaId: null, categoria: r.categoria, categoria2: r.categoria2, estado: 'cancelado' });
       },
       deshacerCumplido: async (id) => {
         const p = get().planificados.find((x) => x.id === id);
@@ -444,7 +454,7 @@ export const useFinanzas = create<State>()(
       // Carga los recurrentes que ya vencieron (hasta hoy), recuperando hasta 12 meses atrasados.
       // Si en ese mes ya hay un movimiento del mismo tipo y concepto (ej. lo cargaste a mano), no lo duplica.
       generarRecurrentes: async () => {
-        const { recurrentes, porAnio, cotizaciones } = get();
+        const { recurrentes, porAnio, cotizaciones, planificados } = get();
         const hoy = hoyYmd();
         const ym = hoy.slice(0, 7);
         const nuevos: Omit<Movimiento, 'id'>[] = [];
@@ -466,6 +476,7 @@ export const useFinanzas = create<State>()(
                 if (f > hoy) break;
                 if (ultima && f <= ultima) continue;
                 ultima = f;
+                if (recurrenteOmitido(r, f, planificados)) continue; // marcado "no se cumplió"
                 if (movimientosDe(porAnio, mes).some((m) => m.tipo === r.tipo && igual(m.concepto, r.concepto) && m.fecha === f)) continue;
                 nuevos.push(armar(f));
                 nombres.push(r.concepto);
@@ -479,6 +490,7 @@ export const useFinanzas = create<State>()(
             const dia = Math.min(r.dia, diasDelMes(mes));
             if (mes === ym && dia > +hoy.slice(8)) break; // todavía no llegó el día
             ultimo = mes;
+            if (recurrenteOmitido(r, `${mes}-01`, planificados)) continue; // marcado "no se cumplió"
             if (movimientosDe(porAnio, mes).some((m) => m.tipo === r.tipo && igual(m.concepto, r.concepto))) continue;
             nuevos.push(armar(`${mes}-${String(dia).padStart(2, '0')}`));
             nombres.push(r.concepto);
@@ -639,18 +651,24 @@ export const useFinanzas = create<State>()(
       },
 
       borrarTodoYEmpezar: async () => {
-        const todos = Object.values(get().porAnio).flat();
-        await get().eliminarVarios(todos);
-        for (const p of [...get().planificados]) await get().borrarPlanificado(p.id);
-        for (const d of [...get().deudas]) await get().borrarDeuda(d.id);
-        // Los saldos de partida de cada cuenta y de cada moneda vuelven a cero: lo que tenés hoy se vuelve a cargar en "Efectivo y digital"
-        for (const c of get().cuentas.filter((x) => x.saldoInicial)) await get().guardarCuenta({ ...c, saldoInicial: 0 });
-        for (const [anio, porMoneda] of Object.entries(get().saldosIniciales)) for (const m of Object.keys(porMoneda) as Moneda[]) get().setSaldoInicial(anio, m, 0);
-        for (const [anio, porMoneda] of Object.entries(get().ahorrosIniciales)) for (const m of Object.keys(porMoneda) as Moneda[]) get().setAhorroInicial(anio, m, 0);
-        // Los recurrentes quedan sin la marca de "cargado" y se vuelven a generar
-        set((s) => ({ recurrentes: s.recurrentes.map((r) => ({ ...r, ultimoYm: null, ultimaFecha: null })) }));
-        await get().generarRecurrentes();
-        return todos.length;
+        const total = Object.values(get().porAnio).flat().length;
+        const { nubeUid, url, token } = get();
+        // En la nube se borra todo primero: si falla, el teléfono queda como estaba (y el error se muestra)
+        if (nubeUid) await nube.borrarTodo();
+        clearTimeout(temporizador); // un cambio de ajustes pendiente de subir no debe correr después de vaciar
+        // Se vacía todo lo que son tus datos. Se conservan: la sesión y el modo (nube, hoja o local), la configuración de la IA,
+        // la moneda en que ves los totales, la fuente del dólar, los tips ocultos y el orden de los tableros. PIN y Mercado Pago viven aparte.
+        aplicandoRemoto = true; // la nube ya quedó vacía: no hace falta volver a subir los ajustes en cero
+        set({
+          porAnio: {}, pendientes: [], recienGenerados: [], cuentas: [], planificados: [], deudas: [], reservas: [], reglas: [], recurrentes: [], presupuestos: {},
+          saldosIniciales: {}, ahorrosIniciales: {}, catExtra: { cat: [], cat2: [] }, catOcultas: { cat: [], cat2: ['YUSARI'] }, catEstilos: {}, metaAhorro: null,
+          sugerenciasIA: [], iaVistos: [], transferenciasDescartadas: [], cotizaciones: { USD: 0, USDT: 0, fecha: null }, cotizHist: {},
+          // Con hoja de Google, la hoja es la fuente de verdad y no se toca: se fuerza a bajarla entera de nuevo
+          ultimaSync: null, error: null,
+        });
+        aplicandoRemoto = false;
+        get().actualizarCotizaciones().catch(() => {}); // la cotización del día se vuelve a bajar sola
+        return { movimientos: total, soloTelefono: !nubeUid && !!url && !!token };
       },
 
       dejarSoloEsteMes: async () => {

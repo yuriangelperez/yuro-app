@@ -1,11 +1,11 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { calcularCuotas, type Plan, proyeccion, siguienteCuota } from '../../src/cuotas';
+import { calcularCuotas, cuotasPlanificadas, type Plan, proyeccion, siguienteCuota } from '../../src/cuotas';
 import { useConversor, useFinanzas } from '../../src/store';
 import { c, catInfo } from '../../src/theme';
 import { Avatar, Barra, Card, Columnas, MesSelector, Tip, Titulo, centrado, s, tap } from '../../src/ui';
-import { MESES, etiquetaMes, mesActual, money, moneyCorto } from '../../src/util';
+import { MESES, etiquetaMes, fechaCorta, mesActual, money, moneyCorto } from '../../src/util';
 import { Icono, iconoDe } from '../../src/iconos';
 
 const nombreMes = (ym: string) => `${MESES[+ym.slice(5) - 1]}${ym.slice(0, 4) !== mesActual().slice(0, 4) ? ' ' + ym.slice(0, 4) : ''}`;
@@ -32,14 +32,18 @@ const FilaPlan = ({ p, detalle, accion }: { p: Plan; detalle: string; accion?: R
 );
 
 export default function Cuotas() {
-  const { mes, porAnio, guardar, sincronizando, sincronizar } = useFinanzas();
+  const { mes, porAnio, guardar, sincronizando, sincronizar, planificados, cumplirPlanificado } = useFinanzas();
   const { vista, conv } = useConversor();
   const [cargadas, setCargadas] = useState<string[]>([]); // evita cargar dos veces la misma cuota
   const $ = (n: number) => money(n, vista);
 
   const todos = useMemo(() => Object.values(porAnio).flat(), [porAnio]);
   const r = useMemo(() => calcularCuotas(todos, mes), [todos, mes]);
-  const proximos = useMemo(() => proyeccion(r.planes, mes, 6, conv), [r, mes, vista]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Las cuotas planificadas (pendientes) se muestran aparte y se suman a los próximos meses
+  const planeadas = useMemo(() => cuotasPlanificadas(planificados, mes), [planificados, mes]);
+  const sumaPlan = (ym: string) => Math.round(cuotasPlanificadas(planificados, ym).reduce((a, p) => a + conv(Math.abs(p.valor), p.moneda), 0) * 100) / 100;
+  const proximos = useMemo(() => proyeccion(r.planes, mes, 6, conv).map((x) => ({ ...x, total: Math.round((x.total + sumaPlan(x.ym)) * 100) / 100 })), [r, mes, vista, planificados]); // eslint-disable-line react-hooks/exhaustive-deps
+  const totalPlaneadas = sumaPlan(mes);
 
   const suma = (l: Plan[], f: (p: Plan) => number) => l.reduce((a, p) => a + conv(f(p), p.moneda), 0);
   const pagasEsteMes = suma([...r.delMes, ...r.porCargar], (p) => p.cuota);
@@ -61,6 +65,7 @@ export default function Cuotas() {
         <Card>
           <Text style={s.h}>En {nombreMes(mes)} pagás de cuotas</Text>
           <Text style={s.big}>{$(pagasEsteMes)}</Text>
+          {totalPlaneadas > 0 && <Text style={[s.sub, { color: c.transferencia }]}>+ {$(totalPlaneadas)} en cuotas planificadas</Text>}
           <View style={{ flexDirection: 'row', marginTop: 12, gap: 8 }}>
             {[
               { e: '⏳', t: 'Te falta pagar', v: $(deuda), col: c.gasto },
@@ -102,6 +107,27 @@ export default function Cuotas() {
           </Card>
         )}
 
+        {planeadas.length > 0 && (
+          <Card>
+            <Titulo t={`Planificadas para ${nombreMes(mes)}`} sub="Cuotas que esperás pagar. Cuando se cumplen pasan a tus cuotas pagadas." />
+            {planeadas.map((p) => (
+              <Pressable key={p.id} onPress={() => { tap(); router.push({ pathname: '/nuevo', params: { planId: p.id } }); }} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border }}>
+                <Avatar categoria={p.categoria} size={36} />
+                <View style={{ flex: 1, marginLeft: 10 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text style={s.titulo} numberOfLines={1}>{p.concepto}</Text>
+                    <Text style={{ color: c.text, fontWeight: '700' }}>{money(Math.abs(p.valor), p.moneda)}</Text>
+                  </View>
+                  <Text style={[s.sub, { marginTop: 4 }]}>{p.cuotasCumplidas ? `Cuota ${p.cuotasCumplidas} de ${p.cuotasTotales}` : `${p.cuotasTotales} cuotas`} · {fechaCorta(p.fecha)} · Pendiente</Text>
+                </View>
+                <Pressable onPress={() => { tap(true); cumplirPlanificado(p.id); }} style={{ backgroundColor: c.accent, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginLeft: 10 }}>
+                  <Text style={{ color: c.sobre, fontWeight: '700' }}>Se cumplió</Text>
+                </Pressable>
+              </Pressable>
+            ))}
+          </Card>
+        )}
+
         <Card>
           <Titulo t={`Pagadas en ${nombreMes(mes)}`} sub={r.delMes.length ? `${r.delMes.length} cuota(s) cargada(s)` : undefined} />
           {r.delMes.length === 0 && <Text style={{ color: c.muted }}>No hay cuotas cargadas este mes.</Text>}
@@ -119,9 +145,9 @@ export default function Cuotas() {
           ))}
         </Card>
 
-        {r.activas.length > 0 && (
+        {(r.activas.length > 0 || proximos.some((x) => x.total > 0)) && (
           <Card>
-            <Titulo t="Próximos meses" sub="Cuánto vas a pagar de cuotas ya comprometidas" />
+            <Titulo t="Próximos meses" sub="Cuánto vas a pagar de cuotas ya comprometidas y planificadas" />
             {proximos.map((x) => (
               <View key={x.ym} style={{ marginTop: 10 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>

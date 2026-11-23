@@ -1,4 +1,4 @@
-import type { Cuenta } from './proveedores';
+import { type Cuenta, esCuentaReserva } from './proveedores';
 import type { Recurrente } from './store';
 import type { Movimiento } from './types';
 
@@ -6,7 +6,6 @@ import type { Movimiento } from './types';
 // Todo es "sugerido": la pantalla "Revisar mis datos" muestra cada cosa y el usuario toca para corregir.
 
 const norm = (s: string) => s.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const esReserva = (nombre: string) => /reserva/i.test(nombre);
 
 // Movimientos por $0 / 0 USDT: no aportan nada (suelen venir de filas vacías de la hoja)
 export const enCero = (movs: Movimiento[]) => movs.filter((m) => m.valor === 0 && m.tipo !== 'Deuda' && m.tipo !== 'Pago deuda');
@@ -47,7 +46,7 @@ export function cambiosMalHechos(movs: Movimiento[], cuentas: Cuenta[]): CambioM
 
 // Un recurrente de gasto con categoría "Reserva" dentro de una reserva repite todos los meses plata que solo se movió de lugar
 export const recurrentesDeReserva = (recs: Recurrente[], cuentas: Cuenta[]) =>
-  recs.filter((r) => r.activo && r.tipo === 'Egreso' && norm(r.categoria) === 'reserva' && cuentas.some((c) => esReserva(c.nombre) && norm(c.nombre) === norm(r.metodo)));
+  recs.filter((r) => r.activo && r.tipo === 'Egreso' && norm(r.categoria) === 'reserva' && cuentas.some((c) => esCuentaReserva(c) && norm(c.nombre) === norm(r.metodo)));
 
 // Un gasto cargado en una reserva el mismo día que sacaste de esa reserva plata hacia otra cuenta (por un importe parecido):
 // lo más probable es que se haya pagado desde esa otra cuenta. Si queda como está, la plata sale de la reserva dos veces.
@@ -59,7 +58,7 @@ export function pagosEnCuentaEquivocada(movs: Movimiento[], cuentas: Cuenta[]): 
     if (t.tipo !== 'Transferencia' || !t.cuentaId || !t.cuentaDestinoId) continue;
     const reserva = cuentas.find((x) => x.id === t.cuentaId);
     const destino = cuentas.find((x) => x.id === t.cuentaDestinoId);
-    if (!reserva || !destino || !esReserva(reserva.nombre) || esReserva(destino.nombre)) continue;
+    if (!reserva || !destino || !esCuentaReserva(reserva) || esCuentaReserva(destino)) continue;
     const monto = Math.abs(t.valor);
     const e = movs.find((m) => !usados.has(m.id) && m.tipo === 'Egreso' && m.cuentaId === reserva.id && m.fecha === t.fecha && m.moneda === t.moneda && Math.abs(m.valor) <= monto && Math.abs(m.valor) >= monto * 0.9);
     if (e) { usados.add(e.id); out.push({ egreso: e, transferencia: t, reserva, destino }); }
@@ -71,13 +70,13 @@ export function pagosEnCuentaEquivocada(movs: Movimiento[], cuentas: Cuenta[]): 
 // la otra cuenta. Lo correcto son dos movimientos: una transferencia Mercado Pago → esa cuenta, y el pago desde esa cuenta.
 export type PagoPorOtraCuenta = { mov: Movimiento; origen: Cuenta; destino: Cuenta };
 export function pagosPorOtraCuenta(movs: Movimiento[], cuentas: Cuenta[]): PagoPorOtraCuenta[] {
-  const principal = cuentas.find((x) => x.activa && x.proveedorId === 'mercadopago' && !esReserva(x.nombre));
+  const principal = cuentas.find((x) => x.activa && x.proveedorId === 'mercadopago' && !esCuentaReserva(x));
   if (!principal) return [];
   const out: PagoPorOtraCuenta[] = [];
   for (const m of movs) {
     if (m.tipo !== 'Egreso' || m.origen !== 'mercadopago' || !m.cuentaId) continue;
     const destino = cuentas.find((x) => x.id === m.cuentaId);
-    if (!destino || destino.proveedorId === 'mercadopago' || esReserva(destino.nombre) || destino.moneda !== m.moneda || principal.moneda !== m.moneda) continue;
+    if (!destino || destino.proveedorId === 'mercadopago' || esCuentaReserva(destino) || destino.moneda !== m.moneda || principal.moneda !== m.moneda) continue;
     out.push({ mov: m, origen: principal, destino });
   }
   return out;
@@ -187,6 +186,58 @@ export function desdeLaHoja(movs: Movimiento[], ym: string): Movimiento[] {
     .sort((a, b) => Math.abs(b.valorArs ?? b.valor) - Math.abs(a.valorArs ?? a.valor));
 }
 
+// ───────── Reservas de Mercado Pago sin identificar ─────────
+// Mercado Pago informa "Dinero reservado/retirado <reserva>" solo en su resumen; por la API a veces no viene el nombre. mp-api los importa
+// con estos textos (mismo texto que RESERVA_SIN_NOMBRE en supabase/functions/mp-api) y acá se elige la reserva con un toque.
+export const RESERVA_SIN_NOMBRE = { retirado: 'Dinero retirado de una reserva', reservado: 'Dinero reservado en una reserva' };
+const esMovReserva = (m: Movimiento) => (m.tipo === 'Ingreso' || m.tipo === 'Egreso') && /^dinero (reservado|retirado) /i.test(m.concepto.trim());
+
+// uuid de la reserva de Mercado Pago ("pote") que mp-api guarda al final del externalId ("…|pote:<uuid>")
+export const poteDe = (m: Pick<Movimiento, 'externalId'>) => m.externalId?.match(/\|pote:([0-9a-f-]{36})/)?.[1] ?? null;
+
+export type ReservaSinElegir = { mov: Movimiento; billetera: Cuenta; candidatas: Cuenta[]; sugerida: Cuenta | null; pote: string | null };
+export function reservasSinElegir(movs: Movimiento[], cuentas: Cuenta[]): ReservaSinElegir[] {
+  const activas = cuentas.filter((x) => x.activa);
+  // Lo aprendido: la reserva que ya tiene ese uuid, o la de una transferencia anterior con el mismo uuid
+  const porPote = new Map<string, Cuenta>();
+  for (const x of activas) if (x.mpReservaId && esCuentaReserva(x)) porPote.set(x.mpReservaId, x);
+  for (const m of movs) {
+    const p = poteDe(m);
+    if (!p || m.tipo !== 'Transferencia' || porPote.has(p)) continue;
+    const r = activas.find((x) => esCuentaReserva(x) && (x.id === m.cuentaId || x.id === m.cuentaDestinoId));
+    if (r) porPote.set(p, r);
+  }
+  const out: ReservaSinElegir[] = [];
+  for (const m of movs.filter(esMovReserva)) {
+    // La billetera es la cuenta del movimiento (o la de Mercado Pago, si quedó sin cuenta); nunca una reserva
+    const billetera = activas.find((x) => x.id === m.cuentaId && !esCuentaReserva(x))
+      ?? activas.find((x) => !esCuentaReserva(x) && norm(x.nombre) === norm(m.metodo))
+      ?? activas.find((x) => !esCuentaReserva(x) && x.proveedorId === 'mercadopago');
+    const candidatas = activas.filter((x) => esCuentaReserva(x) && x.moneda === m.moneda && x.id !== billetera?.id);
+    if (!billetera || !candidatas.length) continue;
+    // Si el concepto nombra la reserva ("Dinero retirado Transporte") y una coincide, esa es la sugerida; con una sola reserva, esa
+    const nombre = norm(m.concepto.replace(/^dinero (reservado|retirado) (de |en )?(una reserva)?/i, ''));
+    const porNombre = nombre ? candidatas.filter((x) => norm(x.nombre).endsWith(nombre) || norm(x.nombre).includes(nombre)) : [];
+    const pote = poteDe(m);
+    const aprendida = pote ? porPote.get(pote) : undefined;
+    const sugerida = (aprendida && candidatas.includes(aprendida) ? aprendida : null) ?? (porNombre.length === 1 ? porNombre[0] : candidatas.length === 1 ? candidatas[0] : null);
+    out.push({ mov: m, billetera, candidatas, sugerida, pote });
+  }
+  return out;
+}
+
+// El movimiento pasa a ser una transferencia entre la billetera y la reserva elegida: retirado = reserva → billetera; reservado = billetera → reserva.
+// Conserva el id (y el id de Mercado Pago): es el mismo movimiento con otro tipo.
+export function aTransferenciaDeReserva(m: Movimiento, billetera: Cuenta, reserva: Cuenta): Movimiento {
+  const entra = m.valor > 0;
+  const [origen, destino] = entra ? [reserva, billetera] : [billetera, reserva];
+  const corto = reserva.nombre.replace(/^.*\breserva\s*[-–:]\s*/i, '').trim() || reserva.nombre; // "MP - Reserva - Transporte" → "Transporte", como el resumen de Mercado Pago
+  return {
+    ...m, concepto: `${entra ? 'Dinero retirado' : 'Dinero reservado'} ${corto}`, valor: Math.abs(m.valor), valorArs: m.valorArs == null ? null : Math.abs(m.valorArs),
+    tipo: 'Transferencia', metodo: origen.nombre, categoria: '', categoria2: '', cuentaId: origen.id, cuentaDestinoId: destino.id,
+  };
+}
+
 // Resumen para el aviso del inicio: cuántas cosas de cada tipo hay para revisar. Son las mismas que lista "Revisar mis datos"
 // (las descartadas no cuentan), y todo se calcula en el teléfono: ningún dato sale a ningún servicio.
 export type ProblemaDatos = { id: string; nivel: 'rojo' | 'amarillo'; texto: string };
@@ -200,6 +251,7 @@ export function problemasDeDatos(movs: Movimiento[], cuentas: Cuenta[], descarta
   n('dat-yat', 'amarillo', yaCargadosComoTransferencia(movs).filter((x) => !descartadas.includes(`yat|${x.mov.id}`)).length, 'Una transferencia entre tus cuentas está cargada también como gasto o ingreso', '{n} transferencias entre tus cuentas están cargadas también como gasto o ingreso');
   n('dat-pago', 'amarillo', pagosEnCuentaEquivocada(movs, cuentas).filter((x) => !descartadas.includes(`pago|${x.egreso.id}`)).length, 'Un pago salió de la cuenta equivocada', '{n} pagos salieron de la cuenta equivocada');
   n('dat-otra', 'amarillo', pagosPorOtraCuenta(movs, cuentas).filter((x) => !descartadas.includes(`otra|${x.mov.id}`)).length, 'Un pago de Mercado Pago se hizo con plata de otra cuenta', '{n} pagos de Mercado Pago se hicieron con plata de otra cuenta');
+  n('dat-reserva', 'amarillo', reservasSinElegir(movs, cuentas).filter((x) => !descartadas.includes(`res|${x.mov.id}`)).length, 'Un movimiento de Mercado Pago es de una reserva: elegí cuál', '{n} movimientos de Mercado Pago son de una reserva: elegí cuál');
   n('dat-cambio', 'amarillo', cambiosMalHechos(movs, cuentas).length, 'Una transferencia en realidad es un cambio de moneda', '{n} transferencias en realidad son cambios de moneda');
   return out;
 }

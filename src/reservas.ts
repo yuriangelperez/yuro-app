@@ -1,4 +1,4 @@
-import type { Cuenta } from './proveedores';
+import { type Cuenta, esCuentaReserva } from './proveedores';
 import type { Moneda, Movimiento } from './types';
 import { norm } from './util';
 
@@ -34,7 +34,7 @@ const coincideCategoria = (r: Reserva, m: Movimiento) => !!r.categoria && norm(m
 //
 // Carpeta: una reserva ligada a una cuenta de reserva (ej. "MP - Reserva - Gastos") y sin categoría ni palabra propias descuenta todo lo que
 // sale de esa cuenta: los gastos pagados desde ahí y la plata que sacaste hacia otra cuenta (una transferencia).
-const esCarpeta = (r: Reserva, cuentas: Cuenta[]) => !r.categoria && !r.patron.trim() && !!r.cuentaId && /reserva/i.test(cuentas.find((x) => x.id === r.cuentaId)?.nombre ?? '');
+const esCarpeta = (r: Reserva, cuentas: Cuenta[]) => !r.categoria && !r.patron.trim() && !!r.cuentaId && cuentas.some((x) => x.id === r.cuentaId && esCuentaReserva(x));
 
 export function estadosReservas(reservas: Reserva[], movs: Movimiento[], cuentas: Cuenta[], hoy: string): EstadoReserva[] {
   const activas = reservas.filter((r) => r.activa);

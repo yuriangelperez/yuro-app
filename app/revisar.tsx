@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { avisar, confirmar } from '../src/alerta';
 import { exportarRespaldo } from '../src/exportar';
-import { desdeLaHoja, duplicadosEntreCuentas, recurrentesRepetidos, yaCargadosComoTransferencia } from '../src/mantenimiento';
+import { aTransferenciaDeReserva, desdeLaHoja, duplicadosEntreCuentas, recurrentesRepetidos, reservasSinElegir, yaCargadosComoTransferencia } from '../src/mantenimiento';
 import { cambiosMalHechos, fueraDelMes, cuotasRotas, enCero, pagosEnCuentaEquivocada, pagosPorOtraCuenta, programadosAFuturo, mpNombreGenerico, recurrentesDeReserva, saldosDeMp, sinCuenta } from '../src/mantenimiento';
 import { useDepositosReserva, useFinanzas } from '../src/store';
 import { c, radio, suave, tipo as tipoTxt } from '../src/theme';
@@ -20,7 +20,7 @@ export default function Revisar() {
   const porAnio = useFinanzas((st) => st.porAnio);
   const cuentas = useFinanzas((st) => st.cuentas);
   const recurrentes = useFinanzas((st) => st.recurrentes);
-  const { guardar, eliminar, guardarRecurrente, borrarRecurrente, convertirEnDeposito, descartarTransferencia, dejarSoloEsteMes } = useFinanzas();
+  const { guardar, eliminar, guardarCuenta, guardarRecurrente, borrarRecurrente, convertirEnDeposito, descartarTransferencia, dejarSoloEsteMes } = useFinanzas();
   const descartadas = useFinanzas((st) => st.transferenciasDescartadas);
   const depositos = useDepositosReserva();
   const [ocupado, setOcupado] = useState<string | null>(null);
@@ -41,6 +41,7 @@ export default function Revisar() {
   const dupCuentas = useMemo(() => duplicadosEntreCuentas(todos).filter((x) => !descartadas.includes(`dup|${x.auto.id}`)), [todos, descartadas]);
   const yaTransf = useMemo(() => yaCargadosComoTransferencia(todos).filter((x) => !descartadas.includes(`yat|${x.mov.id}`)), [todos, descartadas]);
   const recsRepetidos = useMemo(() => recurrentesRepetidos(recurrentes), [recurrentes]);
+  const sinReserva = useMemo(() => reservasSinElegir(todos, cuentas).filter((x) => !descartadas.includes(`res|${x.mov.id}`)), [todos, cuentas, descartadas]);
   const hoja = useMemo(() => desdeLaHoja(todos, hoyYmd().slice(0, 7)).filter((m) => !descartadas.includes(`hoja|${m.id}`)), [todos, descartadas]);
   const nombreCuenta = (id?: string | null) => cuentas.find((x) => x.id === id)?.nombre ?? 'sin cuenta';
   const ym = hoyYmd().slice(0, 7);
@@ -48,7 +49,7 @@ export default function Revisar() {
   const antes = fuera.filter((m) => m.fecha.slice(0, 7) < ym).length;
   const despues = fuera.length - antes;
   const activas = cuentas.filter((x) => x.activa);
-  const total = genericosMp.length + saldosMp.length + yaTransf.length + dupCuentas.length + recsRepetidos.length + programados.length + porOtra.length + pagos.length + depositos.length + cambios.length + recsReserva.length + ceros.length + sinCta.length + cuotas.length;
+  const total = sinReserva.length + genericosMp.length + saldosMp.length + yaTransf.length + dupCuentas.length + recsRepetidos.length + programados.length + porOtra.length + pagos.length + depositos.length + cambios.length + recsReserva.length + ceros.length + sinCta.length + cuotas.length;
 
   const correr = async (clave: string, f: () => Promise<void>) => {
     tap(true);
@@ -57,6 +58,17 @@ export default function Revisar() {
     setOcupado(null);
   };
 
+  // Con el uuid de la reserva de Mercado Pago: se aplica a todos los movimientos de esa reserva y la cuenta lo recuerda,
+  // así los próximos llegan ya como transferencia (mp-api lo lee de cuentas.mp_reserva_id). Un toque por reserva.
+  const elegirReserva = (x: (typeof sinReserva)[number], reserva: (typeof cuentas)[number]) => correr(`res-${x.mov.id}`, async () => {
+    const iguales = x.pote ? sinReserva.filter((y) => y.pote === x.pote) : [x];
+    for (const y of iguales) await guardar(aTransferenciaDeReserva(y.mov, y.billetera, reserva));
+    if (x.pote && reserva.mpReservaId !== x.pote) {
+      const otra = cuentas.find((c) => c.mpReservaId === x.pote && c.id !== reserva.id);
+      if (otra) await guardarCuenta({ ...otra, mpReservaId: null }); // el uuid es de una sola reserva
+      await guardarCuenta({ ...reserva, mpReservaId: x.pote });
+    }
+  });
   const pasarADepositos = () => correr('dep', async () => {
     for (const d of depositos) await convertirEnDeposito(d);
   });
@@ -242,6 +254,32 @@ export default function Revisar() {
               <Pressable onPress={() => { tap(); descartarTransferencia(`pago|${x.egreso.id}`); }} style={{ paddingTop: 10 }}><Text style={{ color: c.muted, textAlign: 'center' }}>Está bien así</Text></Pressable>
             </View>
           ))}
+        </Card>
+      )}
+
+      {sinReserva.length > 0 && (
+        <Card>
+          <Titulo t={`¿De qué reserva? (${sinReserva.length})`} sub="Mercado Pago avisó que es plata que entró o salió de una reserva, pero no dijo de cuál. Elegila una vez por reserva: se aplica a todos sus movimientos, pasan a ser transferencias y los próximos llegan solos." />
+          {/* Un grupo por reserva de Mercado Pago (mismo uuid): se elige una sola vez */}
+          {sinReserva.filter((x, i) => !x.pote || sinReserva.findIndex((y) => y.pote === x.pote) === i).map((x) => {
+            const grupo = x.pote ? sinReserva.filter((y) => y.pote === x.pote) : [x];
+            const entradas = grupo.filter((y) => y.mov.valor > 0).length;
+            return (
+            <View key={x.mov.id} style={{ paddingVertical: 8, borderTopWidth: 1, borderTopColor: c.border }}>
+              <Text style={s.titulo} numberOfLines={1}>{grupo.length > 1 ? `Una reserva · ${grupo.length} movimientos` : `${x.mov.concepto} · ${money(x.mov.valor, x.mov.moneda)}`}</Text>
+              <Text style={s.sub}>
+                {grupo.length > 1
+                  ? `${grupo.length - entradas} de ${x.billetera.nombre} a la reserva, ${entradas} de la reserva a ${x.billetera.nombre} · ${grupo.slice(0, 4).map((y) => `${money(y.mov.valor, y.mov.moneda)} (${fechaCorta(y.mov.fecha).slice(0, -5)})`).join(', ')}${grupo.length > 4 ? '…' : ''}`
+                  : `${fechaCorta(x.mov.fecha)}${x.mov.hora ? ` ${x.mov.hora}` : ''} · ${x.mov.valor > 0 ? `de la reserva a ${x.billetera.nombre}` : `de ${x.billetera.nombre} a la reserva`}`}
+                {x.sugerida ? ' · sugerida resaltada' : ''}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 6, opacity: ocupado === `res-${x.mov.id}` ? 0.5 : 1 }}>
+                {x.candidatas.map((r) => <Chip key={r.id} label={r.nombre} on={x.sugerida?.id === r.id} onPress={() => { if (!ocupado) elegirReserva(x, r); }} />)}
+              </View>
+              <Pressable onPress={() => { tap(); for (const y of grupo) descartarTransferencia(`res|${y.mov.id}`); }} style={{ paddingTop: 6 }}><Text style={{ color: c.muted, textAlign: 'center' }}>No es de una reserva</Text></Pressable>
+            </View>
+            );
+          })}
         </Card>
       )}
 

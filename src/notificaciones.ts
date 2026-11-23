@@ -15,6 +15,9 @@ export type EntradaLog = { t: number; app: string; texto: string; ok: boolean; c
 
 export const hayServicio = Platform.OS === 'android' && disponible;
 
+// "Empezar de cero": se borra también el historial de notificaciones leídas
+export const borrarLog = () => AsyncStorage.removeItem(LOG).catch(() => {});
+
 export const leerLog = async (): Promise<EntradaLog[]> => {
   try {
     return JSON.parse((await AsyncStorage.getItem(LOG)) ?? '[]');

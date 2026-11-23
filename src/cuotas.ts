@@ -1,3 +1,4 @@
+import type { Planificado } from './planificados';
 import type { Moneda, Movimiento } from './types';
 import { diasDelMes, sumaMes } from './util';
 
@@ -68,3 +69,7 @@ export const proyeccion = (planes: Plan[], ym: string, n: number, conv: (v: numb
     const pagos = planes.filter((p) => p.restantes > i);
     return { ym: mes, total: pagos.reduce((a, p) => a + conv(p.cuota, p.moneda), 0), terminan: planes.filter((p) => p.restantes === i + 1) };
   });
+
+// Cuotas planificadas (todavía no pagadas) de un mes: planificados pendientes con cuotas. Cuando se cumplen pasan a ser movimientos y entran en calcularCuotas.
+export const cuotasPlanificadas = (planificados: Planificado[], ym: string) =>
+  planificados.filter((p) => p.estado === 'pendiente' && !!p.cuotasTotales && ymDe(p.fecha) === ym).sort((a, b) => a.fecha.localeCompare(b.fecha));

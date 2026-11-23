@@ -2,13 +2,14 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { avisar } from '../src/alerta';
-import { type Cuenta, emojiCuenta, PROVEEDORES, proveedorDe, TIPOS_CUENTA, type TipoCuenta, tipoSugerido } from '../src/proveedores';
+import { type Cuenta, emojiCuenta, esCuentaReserva, PROVEEDORES, proveedorDe, TIPOS_CUENTA, type TipoCuenta, tipoSugerido } from '../src/proveedores';
 import { saldosPorCuenta, useDepositosReserva, useFinanzas, useTransferenciasSugeridas } from '../src/store';
 import { c } from '../src/theme';
 import type { Moneda } from '../src/types';
 import { Card, centrado, Chip, MAX_FORM, s, SelectorMoneda, tap, Tip, Titulo } from '../src/ui';
 import { fechaCorta, money, parseMonto } from '../src/util';
 import { Icono, iconoCuenta } from '../src/iconos';
+import { paraGastar } from '../src/proyeccion';
 
 const input = { backgroundColor: c.card2, color: c.text, borderRadius: 10, padding: 10, fontSize: 16, marginBottom: 8 } as const;
 
@@ -21,6 +22,8 @@ const Formulario = ({ previa, saldoActual, onListo }: { previa?: Cuenta; saldoAc
   const [moneda, setMoneda] = useState<Moneda>(previa?.moneda ?? 'ARS');
   const [saldo, setSaldo] = useState(previa?.saldoInicial ? String(previa.saldoInicial).replace('.', ',') : '');
   const [enviando, setEnviando] = useState(false);
+  const [reserva, setReserva] = useState<boolean | null>(previa?.esReserva ?? null); // null: se decide por el nombre
+  const esRes = esCuentaReserva({ nombre, esReserva: reserva ?? undefined });
   const [real, setReal] = useState(''); // conciliar: lo que dice tu banco/billetera hoy
 
   const elegirProveedor = (id: string) => {
@@ -50,7 +53,7 @@ const Formulario = ({ previa, saldoActual, onListo }: { previa?: Cuenta; saldoAc
     if (otra) return avisar(`Ya tenés una cuenta llamada "${otra.nombre}"`);
     tap(true);
     setEnviando(true);
-    await guardarCuenta({ id: previa?.id, nombre: n, proveedorId: proveedorId ?? proveedorDe(n)?.id ?? null, tipo, moneda, saldoInicial: inicial });
+    await guardarCuenta({ id: previa?.id, nombre: n, proveedorId: proveedorId ?? proveedorDe(n)?.id ?? null, tipo, moneda, saldoInicial: inicial, ...(reserva === null ? {} : { esReserva: reserva }) });
     onListo();
   };
 
@@ -75,6 +78,14 @@ const Formulario = ({ previa, saldoActual, onListo }: { previa?: Cuenta; saldoAc
         <Text style={s.sub}>Moneda habitual</Text>
         <SelectorMoneda valor={moneda} onChange={setMoneda} chico />
       </View>
+      {/* Reserva: plata apartada (ej. una reserva de Mercado Pago). No cuenta para gastar y la IA la reconoce como destino de transferencias */}
+      <Pressable onPress={() => { tap(); setReserva(!esRes); }} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.card2, borderRadius: 12, padding: 12, marginBottom: 8 }}>
+        <View style={{ flex: 1, marginRight: 10 }}>
+          <Text style={{ color: c.text, fontWeight: '700' }}>Es una reserva</Text>
+          <Text style={[s.sub, { marginTop: 2 }]}>Plata apartada, como una reserva de Mercado Pago. No cuenta como plata para gastar.</Text>
+        </View>
+        <Chip label={esRes ? 'Sí' : 'No'} on={esRes} onPress={() => { tap(); setReserva(!esRes); }} />
+      </Pressable>
       {previa && saldoActual !== undefined && (
         <View style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, marginBottom: 8 }}>
           <Text style={{ color: c.text, fontWeight: '700' }}>Conciliar con tu {previa.nombre}</Text>
@@ -111,6 +122,13 @@ export default function Cuentas() {
     for (const x of cuentas.filter((q) => q.activa)) for (const [m, v] of Object.entries(saldos.get(x.id) ?? {})) suma[m as Moneda] = (suma[m as Moneda] ?? 0) + (v as number);
     return (Object.entries(suma) as [Moneda, number][]).filter(([m, v]) => v !== 0 || m === 'ARS').sort((a, b) => (a[0] === 'ARS' ? -1 : b[0] === 'ARS' ? 1 : 0));
   }, [cuentas, saldos]);
+  // Lo mismo que "Para gastar hoy" del Resumen: solo la moneda habitual de las cuentas para gastar (sin reservas, ahorro ni exchanges)
+  const libres = useMemo(() => {
+    const suma: Partial<Record<Moneda, number>> = {};
+    for (const x of cuentas.filter(paraGastar)) suma[x.moneda] = Math.round(((suma[x.moneda] ?? 0) + (saldos.get(x.id)?.[x.moneda] ?? 0)) * 100) / 100;
+    return (Object.entries(suma) as [Moneda, number][]).filter(([m, v]) => v !== 0 || m === 'ARS').sort((a, b) => (a[0] === 'ARS' ? -1 : b[0] === 'ARS' ? 1 : 0));
+  }, [cuentas, saldos]);
+  const hayApartadas = activas.some((x) => !paraGastar(x));
   const hayTransf = useMemo(() => Object.values(porAnio).flat().some((m) => m.tipo === 'Transferencia'), [porAnio]);
 
   const sugeridas = useTransferenciasSugeridas();
@@ -128,7 +146,7 @@ export default function Cuentas() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={s.titulo}>{cuenta.nombre}</Text>
-          <Text style={s.sub}>{TIPOS_CUENTA.find((t) => t.t === cuenta.tipo)?.label.replace(/^\S+\s/, '')}</Text>
+          <Text style={s.sub}>{TIPOS_CUENTA.find((t) => t.t === cuenta.tipo)?.label.replace(/^\S+\s/, '')}{cuenta.activa && !paraGastar(cuenta) ? ' · apartada' : ''}</Text>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
           {(monedas.length ? monedas : [cuenta.moneda]).map((m) => {
@@ -201,6 +219,12 @@ export default function Cuentas() {
           <Text key={m} style={i === 0 ? { ...s.big, color: v < 0 ? c.gasto : c.text } : { color: v < 0 ? c.gasto : c.muted, fontSize: 18, fontWeight: '600', marginTop: 2 }}>{money(v, m)}</Text>
         ))}
         <Text style={[s.sub, { marginTop: 4 }]}>{activas.length} {activas.length === 1 ? 'cuenta activa' : 'cuentas activas'}</Text>
+        {hayApartadas && (
+          <Text style={[s.sub, { marginTop: 6 }]}>
+            Para gastar: <Text style={{ color: c.text, fontWeight: '700' }}>{libres.map(([m, v]) => money(v, m)).join(' · ') || money(0, 'ARS')}</Text>
+            {' '}(lo que ves en el Resumen). El resto está apartado en reservas, ahorro o exchanges.
+          </Text>
+        )}
       </View>
       <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
         <Pressable onPress={() => { tap(); setEditando('nueva'); }} style={{ flex: 1, backgroundColor: c.accent, borderRadius: 12, padding: 13, alignItems: 'center' }}>

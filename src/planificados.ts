@@ -13,8 +13,11 @@ export type Planificado = {
   cuentaId: string | null;
   categoria: string;
   categoria2: string;
-  estado: 'pendiente' | 'cumplido' | 'cancelado';
+  estado: 'pendiente' | 'cumplido' | 'cancelado'; // cancelado = "no se cumplió"
   movimientoId: string | null; // el movimiento real que lo cumplió
+  // Una cuota que se espera pagar (ej. la 3 de 12). Sin la migración de cuotas en Supabase quedan solo en este dispositivo (undefined = la nube no las trae).
+  cuotasCumplidas?: number | null;
+  cuotasTotales?: number | null;
 };
 
 const DIA = 86400000;

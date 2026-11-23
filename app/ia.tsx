@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { analizarConIA, type Hallazgo } from '../src/analisis';
 import { avisar } from '../src/alerta';
-import { clasificarConIA, loteDe, MODELO_SUGERIDO, modelosOllama, probarGemini, sinClasificar, type SugerenciaIA } from '../src/ia';
+import { clasificarConIA, cuentasParaIA, loteDe, MODELO_SUGERIDO, modelosOllama, probarGemini, sinClasificar, type SugerenciaIA } from '../src/ia';
 import type { ParTransferencia } from '../src/transferencias';
 import { useCategorias, useFinanzas } from '../src/store';
 import { c, catInfo } from '../src/theme';
@@ -87,7 +87,7 @@ export default function Asistente() {
     let con = 0;
     try {
       // Cada tanda se guarda apenas termina: si se corta a la mitad, lo ya revisado queda a la vista
-      await clasificarConIA(iaProveedor, iaUrl, iaModelo, lote, categorias, cuentas.filter((x) => x.activa).map((x) => x.nombre), (r, tanda, total) => {
+      await clasificarConIA(iaProveedor, iaUrl, iaModelo, lote, categorias, cuentasParaIA(cuentas), (r, tanda, total) => {
         setSugerenciasIA(r, tanda.map((m) => m.id));
         hechos += tanda.length;
         con += r.length;

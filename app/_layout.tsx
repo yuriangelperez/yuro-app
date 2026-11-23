@@ -60,24 +60,24 @@ export default function Root() {
   // Al abrir (y al volver a la app): primero se esperan los datos guardados en el teléfono, después se baja
   // la hoja y recién ahí se cargan los recurrentes vencidos (así no se duplica lo que ya está en la hoja).
   useEffect(() => {
-    let primera = true; // al abrir o recargar la página se pide Mercado Pago siempre; después, cada 15 min
-    const correr = async () => {
+    // Mercado Pago: al abrir, recargar o volver a la app se pide siempre un reporte nuevo (mp-api frena si ya pidió uno hace menos de 5 min);
+    // con la app abierta, cada 15 min. Con la app cerrada lo trae la sincronización diaria de la base (pg_cron).
+    const correr = async (forzarMp: boolean) => {
       // En modo nube sin sesión (pantalla de login) no hay nada que sincronizar
       if (useFinanzas.getState().nubeUid && !(await supabase.auth.getSession()).data.session) return;
       const { sincronizar, generarRecurrentes } = useFinanzas.getState();
       await sincronizar();
-      if (useFinanzas.getState().nubeUid && (await sincronizarMpAuto(primera ? 0 : 15))) await sincronizar();
-      primera = false; // Mercado Pago: trae lo nuevo solo
+      if (useFinanzas.getState().nubeUid && (await sincronizarMpAuto(forzarMp ? 0 : 15))) await sincronizar();
       await generarRecurrentes();
       if (!useFinanzas.getState().nubeUid) await useFinanzas.getState().completarCuentas();
       await procesarNotificaciones().catch(() => {}); // en Android: notificaciones de bancos → movimientos
       await useFinanzas.getState().aplicarReglas().catch(() => {}); // las reglas por palabra clasifican lo que llegó sin categoría
       await useFinanzas.getState().conciliarPlanificados(); // lo esperado que ya llegó queda como cumplido
     };
-    const sub = AppState.addEventListener('change', (e) => { if (e === 'active') correr(); });
-    if (useFinanzas.persist.hasHydrated()) correr();
-    const fin = useFinanzas.persist.onFinishHydration(() => correr());
-    const cada = setInterval(() => { if (AppState.currentState === 'active') correr(); }, 10 * 60_000); // y cada 10 min mientras la app está abierta
+    const sub = AppState.addEventListener('change', (e) => { if (e === 'active') correr(true); });
+    if (useFinanzas.persist.hasHydrated()) correr(true);
+    const fin = useFinanzas.persist.onFinishHydration(() => correr(true));
+    const cada = setInterval(() => { if (AppState.currentState === 'active') correr(false); }, 10 * 60_000); // y cada 10 min mientras la app está abierta
     return () => { sub.remove(); fin(); clearInterval(cada); };
   }, []);
   if (sesion === undefined || !hidratado || !bloqueo.cargado) return <View style={{ flex: 1, backgroundColor: c.bg }} />; // leyendo la sesión guardada

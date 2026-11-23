@@ -9,6 +9,12 @@ export type ItemAgenda = {
   origen: 'plan' | 'movimiento' | 'recurrente'; plan?: Planificado; movimiento?: Movimiento; recurrenteId?: string;
 };
 
+// Un recurrente que marcaste "no se cumplió" para esa fecha (queda como planificado cancelado): no se lista ni se genera.
+// Los mensuales se comparan por mes; quincenales y semanales, por fecha exacta.
+export const recurrenteOmitido = (r: Pick<Recurrente, 'tipo' | 'concepto' | 'frecuencia'>, fecha: string, planificados: Planificado[]) =>
+  planificados.some((p) => p.estado === 'cancelado' && p.tipo === r.tipo && p.concepto.trim().toLowerCase() === r.concepto.trim().toLowerCase() &&
+    ((r.frecuencia ?? 'mensual') === 'mensual' ? p.fecha.slice(0, 7) === fecha.slice(0, 7) : p.fecha === fecha));
+
 // Lo esperado de un mes: planificados + movimientos con fecha futura + recurrentes (cada uno pendiente o cumplido). Función pura, para poder probarla.
 export const calcularAgenda = ({ mes, hoy, planificados, recurrentes, delAnio }: { mes: string; hoy: string; planificados: Planificado[]; recurrentes: Recurrente[]; delAnio: Movimiento[] | undefined }): ItemAgenda[] => {
   const delMes = (delAnio ?? []).filter((m) => m.fecha.startsWith(mes));
@@ -29,6 +35,7 @@ export const calcularAgenda = ({ mes, hoy, planificados, recurrentes, delAnio }:
     // Quincenal / semanal: una entrada por cada fecha del mes
     if ((r.frecuencia ?? 'mensual') !== 'mensual') {
       for (const f of fechasDelMes(r, mes)) {
+        if (recurrenteOmitido(r, f, planificados)) continue;
         const real = delMes.find((m) => m.tipo === r.tipo && mismo(m.concepto, r.concepto) && m.fecha === f);
         if (real && real.fecha > hoy) continue; // ya está como programado
         const hecho = !!real || (!!r.ultimaFecha && r.ultimaFecha >= f);
@@ -37,6 +44,7 @@ export const calcularAgenda = ({ mes, hoy, planificados, recurrentes, delAnio }:
       }
       continue;
     }
+    if (recurrenteOmitido(r, `${mes}-01`, planificados)) continue;
     // Si ese mes ya hay un movimiento igual (cargado a mano) la recurrente no suma otro: si ya ocurrió figura cumplida; si es futuro ya está como programado
     const real = delMes.find((m) => m.tipo === r.tipo && mismo(m.concepto, r.concepto));
     if (real && real.fecha > hoy) continue;

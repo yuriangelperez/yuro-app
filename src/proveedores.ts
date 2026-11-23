@@ -58,7 +58,18 @@ export type Cuenta = {
   moneda: Moneda; // moneda habitual
   saldoInicial: number;
   activa: boolean;
+  esReserva?: boolean; // plata apartada (ej. una reserva de Mercado Pago); sin marcar, se decide por el nombre
+  mpReservaId?: string | null; // uuid de la reserva de Mercado Pago que representa (se aprende al elegirla en "Revisar mis datos")
 };
+
+// ¿Es una cuenta de reserva? La marca manda; si no está (base sin la migración o cuenta vieja), se mira si el nombre dice "Reserva"
+export const esCuentaReserva = (c: Pick<Cuenta, 'nombre' | 'esReserva'>) => c.esReserva ?? /reserva/i.test(c.nombre);
+
+// Lo que la IA sabe de cada cuenta tuya: no solo el nombre, también si es de Mercado Pago y si es una reserva (plata apartada).
+// Así puede decir que "Reservaste dinero" o "Retiraste de tu reserva" es plata que pasó entre la billetera de Mercado Pago y una reserva tuya.
+export type CuentaIA = { nombre: string; tipo: string; mercadopago: boolean; reserva: boolean };
+export const cuentasParaIA = (cuentas: Cuenta[]): CuentaIA[] =>
+  cuentas.filter((x) => x.activa).map((x) => ({ nombre: x.nombre, tipo: x.tipo, mercadopago: x.proveedorId === 'mercadopago' || /^mp\b|mercado ?pago/i.test(x.nombre), reserva: esCuentaReserva(x) }));
 
 export const emojiCuenta = (c: Pick<Cuenta, 'proveedorId' | 'tipo' | 'nombre'>) =>
   PROVEEDORES.find((p) => p.id === c.proveedorId)?.emoji ?? proveedorDe(c.nombre)?.emoji ?? TIPOS_CUENTA.find((t) => t.t === c.tipo)?.label.split(' ')[0] ?? '💰';
