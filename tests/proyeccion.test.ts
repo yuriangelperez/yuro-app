@@ -61,27 +61,23 @@ describe('calcularQuedaria', () => {
   const saldos = new Map<string, Partial<Record<'ARS' | 'USDT', number>>>([['ef', { ARS: 25000 }], ['mp', { ARS: 8700 }], ['rt', { ARS: 30000 }], ['rg', { ARS: 28000 }], ['ra', { ARS: 2000 }], ['bn', { USDT: 176 }]]);
   const base = { cuentas, saldos, reservado: { ARS: 60000 }, recurrentes: [], conv, puede };
 
-  it('tu caso: 25.000 de efectivo (el ahorro no se resta: no está en esas cuentas) + 8.700 de Mercado Pago + 13.450 por cobrar = 47.150, con lo que hay que pagar cubierto por las reservas', () => {
-    const r = calcularQuedaria({ ...base, pendientes: [plan(13450, 'mp'), plan(-3490, 'ef'), plan(-20000, 'ef'), plan(-10000, 'mp'), plan(-7.8, 'bn', 'USDT')] });
-    expect(r.libreHoy).toBe(33700);
-    expect(r.queda).toBe(47150);
-    expect(r.porPagar).toBeCloseTo(3490 + 20000 + 10000 + 7.8, 5); // el total, igual que en Planificados
+  it('es Para gastar hoy + por cobrar − por pagar: las reservas no cubren pagos ni suman', () => {
+    const r = calcularQuedaria({ ...base, pendientes: [plan(13450, 'mp'), plan(-3490, 'ef'), plan(-20000, 'ef'), plan(-10000, 'mp')] });
+    expect(r.libreHoy).toBe(33700); // efectivo + Mercado Pago; sin reservas ni Binance
+    expect(r.queda).toBe(33700 + 13450 - 33490);
   });
-  it('si lo que hay que pagar supera las reservas, el resto sale de lo libre', () => {
-    const r = calcularQuedaria({ ...base, pendientes: [plan(-70000, 'ef')] }); // reservas: 60.000
-    expect(r.queda).toBe(33700 - 10000);
+  it('tu caso de diciembre: 1.249.900 + 500.000 − 723.405,81 = 1.026.494,19, aunque las reservas tengan plata apartada', () => {
+    const ctas = [cuenta('ef', 'Efectivo', 'ARS', 'cash'), cuenta('mp', 'Mercado Pago'), cuenta('nx', 'Naranja X'), cuenta('rt', 'MP - Reserva - Transporte'), cuenta('bn', 'Binance', 'USDT', 'exchange')];
+    const s = new Map<string, Partial<Record<'ARS' | 'USDT', number>>>([['ef', { ARS: 1198500 }], ['mp', { ARS: 42700 }], ['nx', { ARS: 8700 }], ['rt', { ARS: 150000 }], ['bn', { USDT: 0.45 }]]);
+    const r = calcularQuedaria({ cuentas: ctas, saldos: s, reservado: { ARS: 197892.04 }, recurrentes: [], conv, puede, pendientes: [plan(500000, 'mp'), plan(-700000, 'ef'), plan(-23405.81, 'mp')] });
+    expect(r.libreHoy).toBe(1249900);
+    expect(r.porCobrar).toBe(500000);
+    expect(r.porPagar).toBe(723405.81);
+    expect(r.queda).toBe(1026494.19);
   });
-  it('lo que se paga desde una reserva o una cuenta de ahorro no resta de lo libre', () => {
+  it('lo pendiente de cualquier cuenta entra en por pagar y resta (es el mismo total que se muestra)', () => {
     const r = calcularQuedaria({ ...base, pendientes: [plan(-20000, 'rg'), plan(-5000, 'mp')] });
-    expect(r.queda).toBe(33700); // 25.000 de reservas cubren los 5.000; los 20.000 salen de la reserva
-  });
-  it('una moneda sin cuentas para gastar (Binance es de ahorro) no entra en la cuenta', () => {
-    const r = calcularQuedaria({ ...base, pendientes: [plan(-38, 'bn', 'USDT')] });
-    expect(r.queda).toBe(33700);
-  });
-  it('si en tus reservas solo quedan $19.168, cubren hasta eso y el resto resta de lo libre', () => {
-    const r = calcularQuedaria({ ...base, reservado: { ARS: 19168 }, pendientes: [plan(-49400, 'ef')] });
-    expect(r.cubiertoReservas).toBe(19168);
-    expect(r.queda).toBe(33700 - (49400 - 19168));
+    expect(r.porPagar).toBe(25000);
+    expect(r.queda).toBe(33700 - 25000);
   });
 });

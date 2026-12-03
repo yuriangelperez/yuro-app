@@ -134,20 +134,12 @@ export default function Resumen() {
     }
     return { efectivoTotal: e, digitalTotal: d };
   }, [porAnio, cuentas, vista, cot]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Lo que te queda en tus reservas (lo mismo que muestra la tarjeta "Reservas"), por moneda
-  const reservado = useMemo(() => {
-    const out: Partial<Record<Moneda, number>> = {};
-    for (const e of estadosReservas) out[e.reserva.moneda] = (out[e.reserva.moneda] ?? 0) + Math.max(0, e.queda);
-    return out;
-  }, [estadosReservas]);
-  // "Te quedaría": lo que hay hoy en tus cuentas (sin reservas ni Binance) + lo que falta cobrar − lo que falta pagar, con las reservas cubriendo pagos
+  // "Te quedaría": lo que hay hoy en tus cuentas (sin reservas ni Binance) + lo que falta cobrar − lo que falta pagar
   const quedaria = useMemo(
     () => calcularQuedaria({
       cuentas, saldos: saldosPorCuenta(porAnio, cuentas), pendientes: pendientesAgenda, recurrentes, conv, puede,
-      ahorrado: Object.fromEntries(saldos.map((x) => [x.moneda, x.ahorrado])),
-      reservado,
     }),
-    [cuentas, porAnio, pendientesAgenda, recurrentes, saldos, reservado, vista, cot], // eslint-disable-line react-hooks/exhaustive-deps
+    [cuentas, porAnio, pendientesAgenda, recurrentes, vista, cot], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const totalTodo = saldos.reduce((a, x) => a + conv(x.total, x.moneda), 0);
 
@@ -513,22 +505,6 @@ export default function Resumen() {
               </View>
             </View>
 
-            {(quedaria.cubiertoReservas !== 0 || quedaria.aparte !== 0) && (
-              <View style={{ marginTop: 12, gap: 4 }}>
-                {quedaria.cubiertoReservas !== 0 && (
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text style={{ color: c.muted, fontSize: 12 }}>Se paga con tus reservas</Text>
-                    <Text style={{ color: c.muted, fontSize: 12, fontWeight: '600' }}>{quedaria.cubiertoReservas > 0 ? '+' : '−'}{$(Math.abs(quedaria.cubiertoReservas))}</Text>
-                  </View>
-                )}
-                {quedaria.aparte !== 0 && (
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text style={{ color: c.muted, fontSize: 12, flex: 1 }}>Sale de Binance, no es plata para gastar</Text>
-                    <Text style={{ color: c.muted, fontSize: 12, fontWeight: '600' }}>{quedaria.aparte > 0 ? '+' : '−'}{$(Math.abs(quedaria.aparte))}</Text>
-                  </View>
-                )}
-              </View>
-            )}
             <Text style={{ color: c.muted, fontSize: 11, marginTop: 10, lineHeight: 15 }}>Tenés hoy es lo que hay ahora. Te quedaría es lo que va a haber cuando se cobre y se pague lo pendiente. Los totales por cobrar y por pagar son los mismos de Planificados.</Text>
           </Card>
         </Bloque>
