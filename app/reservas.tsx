@@ -3,13 +3,13 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { avisar, confirmar } from '../src/alerta';
 import type { EstadoReserva, Reserva } from '../src/reservas';
 import { saldosPorCuenta, useCategorias, useConversor, useFinanzas, useReservas } from '../src/store';
-import { c, catInfo, radio, suave } from '../src/theme';
+import { c, catInfo } from '../src/theme';
 import type { Moneda } from '../src/types';
-import { Barra, BarraAccion, Boton, Card, Vacio, centrado, Chip, Fila, MAX_FORM, PantallaTeclado, s, SelectorFecha, SelectorMoneda, tap, Tip, Titulo } from '../src/ui';
+import { BarraAccion, BarraProgreso, Boton, CampoFila, ChipAccion, CuadroIcono, DatoHero, Encabezado, FormFila, FormTarjeta, GrupoLista, Hero, MontoGrande, Vacio, centrado, Chip, Fila, MAX_FORM, PantallaTeclado, s, SelectorFecha, SelectorMoneda, tap, Tip } from '../src/ui';
 import { fechaCorta, hoyYmd, money, parseMonto } from '../src/util';
 import { Icono, iconoCuenta } from '../src/iconos';
 
-const input = { backgroundColor: c.card2, color: c.text, borderRadius: 10, padding: 10, fontSize: 16, marginBottom: 8 } as const;
+const input = { backgroundColor: c.card2, color: c.text, borderRadius: 12, padding: 10, fontSize: 16, marginBottom: 8 } as const;
 const VERDE = c.reserva;
 
 const Formulario = ({ previa, onListo }: { previa?: Reserva; onListo: () => void }) => {
@@ -37,41 +37,46 @@ const Formulario = ({ previa, onListo }: { previa?: Reserva; onListo: () => void
   };
 
   return (
-    <Card>
-      <Titulo t={previa ? 'Editar reserva' : 'Nueva reserva'} />
-      <TextInput style={input} placeholder="Nombre (ej. Transportes)" placeholderTextColor={c.muted} value={nombre} onChangeText={setNombre} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <TextInput style={{ ...input, flex: 1 }} placeholder="Cuánto apartás" placeholderTextColor={c.muted} keyboardType="decimal-pad" value={monto} onChangeText={setMonto} />
+    <View>
+      <Text style={[s.h, { textAlign: 'center' }]}>{previa ? 'Editar reserva' : 'Nueva reserva'}</Text>
+      <MontoGrande valor={monto} onChange={setMonto} moneda={moneda} color={VERDE} etiqueta="Cuánto apartás" autoFocus={!previa}>
         <SelectorMoneda valor={moneda} onChange={setMoneda} chico />
-      </View>
+      </MontoGrande>
+      <FormTarjeta>
+        <FormFila etiqueta="Nombre">
+          <CampoFila placeholder="Ej. Transportes" value={nombre} onChangeText={setNombre} />
+        </FormFila>
+        <FormFila etiqueta="Palabra">
+          <CampoFila placeholder='Ej. "sube"' autoCapitalize="none" value={patron} onChangeText={setPatron} />
+        </FormFila>
+        <SelectorFecha enFila valor={desde} onChange={setDesde} etiqueta="Contar desde" />
+        <Pressable onPress={() => { tap(); setMensual(!mensual); }} accessibilityRole="checkbox" accessibilityState={{ checked: mensual }} style={{ flexDirection: 'row', alignItems: 'center', padding: 16 }}>
+          <View style={{ width: 22, height: 22, borderRadius: 6, marginRight: 10, borderWidth: 2, borderColor: mensual ? c.accent : c.border, backgroundColor: mensual ? c.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{mensual && <Icono nombre="check" color={c.sobre} size={14} grosor={3} />}</View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: c.text }}>Se repone todos los meses</Text>
+            <Text style={s.sub}>{mensual ? 'Cada mes arranca de nuevo con el monto' : 'Se va gastando hasta agotarse'}</Text>
+          </View>
+        </Pressable>
+      </FormTarjeta>
       {cuentas.length > 0 && (
         <>
-          <Text style={s.sub}>¿En qué cuenta está esa plata?</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 6 }}>
+          <Text style={[s.h, { marginLeft: 4 }]}>¿En qué cuenta está?</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 }}>
             {cuentas.map((x) => <Chip key={x.id} label={x.nombre} icono={iconoCuenta(x)} on={cuentaId === x.id} onPress={() => setCuentaId(cuentaId === x.id ? null : x.id)} />)}
           </View>
         </>
       )}
-      <Text style={[s.sub, { marginTop: 4 }]}>¿Qué gastos la descuentan? (podés usar uno o los dos)</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 6 }}>
+      <Text style={[s.h, { marginLeft: 4 }]}>¿Qué gastos la descuentan?</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 14 }}>
         {categorias.map((x) => <Chip key={x} label={x} icono={catInfo(x).icono} on={categoria === x} onPress={() => setCategoria(categoria === x ? '' : x)} />)}
       </View>
-      <TextInput style={input} placeholder='Palabra en el concepto (ej. "sube")' placeholderTextColor={c.muted} autoCapitalize="none" value={patron} onChangeText={setPatron} />
-      <Text style={s.sub}>Contar los gastos desde (los anteriores no descuentan)</Text>
-      <SelectorFecha valor={desde} onChange={setDesde} etiqueta="Desde" />
-      <Pressable onPress={() => { tap(); setMensual(!mensual); }} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-        <View style={{ width: 22, height: 22, borderRadius: 6, marginRight: 8, borderWidth: 2, borderColor: mensual ? c.accent : c.border, backgroundColor: mensual ? c.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{mensual && <Icono nombre="check" color={c.sobre} size={14} grosor={3} />}</View>
-        <Text style={{ color: c.text, flex: 1 }}>Se repone todos los meses {mensual ? '(cada mes arranca de nuevo con el monto)' : '(si no, se va gastando hasta agotarse)'}</Text>
-      </Pressable>
-      <Pressable onPress={guardar} style={{ backgroundColor: c.accent, borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 4 }}>
-        <Text style={{ color: c.sobre, fontWeight: '800' }}>Guardar</Text>
-      </Pressable>
-      <Pressable onPress={onListo} style={{ padding: 12, alignItems: 'center' }}><Text style={{ color: c.muted }}>Cancelar</Text></Pressable>
-    </Card>
+      <Boton titulo="Guardar" icono="check" onPress={guardar} />
+      <Pressable onPress={onListo} style={{ padding: 14, alignItems: 'center' }}><Text style={{ color: c.muted, fontWeight: '600' }}>Cancelar</Text></Pressable>
+    </View>
   );
 };
 
-const Item = ({ e, onEditar }: { e: EstadoReserva; onEditar: () => void }) => {
+const Item = ({ e, onEditar, primero = false }: { e: EstadoReserva; onEditar: () => void; primero?: boolean }) => {
   const { guardarReserva, borrarReserva } = useFinanzas();
   const [abierta, setAbierta] = useState(false);
   const [sumando, setSumando] = useState(false);
@@ -89,14 +94,12 @@ const Item = ({ e, onEditar }: { e: EstadoReserva; onEditar: () => void }) => {
     setSumando(false);
   };
   return (
-    <View style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: c.border }}>
+    <View style={{ paddingVertical: 14, paddingHorizontal: 14, borderTopWidth: primero ? 0 : 1, borderTopColor: c.border }}>
       <Pressable onPress={() => { tap(); setAbierta(!abierta); }} style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View style={{ width: 40, height: 40, borderRadius: radio.m, marginRight: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: suave(r.categoria ? catInfo(r.categoria).color : VERDE) }}>
-          <Icono nombre={r.categoria ? catInfo(r.categoria).icono ?? 'tag' : 'escudo'} color={r.categoria ? catInfo(r.categoria).color : VERDE} size={20} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={s.titulo}>{r.nombre}</Text>
-          <Text style={s.sub}>
+        <View style={{ marginRight: 12 }}><CuadroIcono icono={r.categoria ? catInfo(r.categoria).icono ?? 'tag' : 'escudo'} color={r.categoria ? catInfo(r.categoria).color : VERDE} /></View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.titulo} numberOfLines={1}>{r.nombre}</Text>
+          <Text style={s.sub} numberOfLines={1}>
             {[r.categoria && `categoría ${r.categoria}`, r.patron && `"${r.patron}"`, r.mensual && 'se repone cada mes', `desde ${fechaCorta(r.desde)}`].filter(Boolean).join(' · ') || 'Sin gastos asignados: se maneja a mano'}
           </Text>
         </View>
@@ -105,17 +108,19 @@ const Item = ({ e, onEditar }: { e: EstadoReserva; onEditar: () => void }) => {
           <Text style={s.sub}>de {money(r.monto, r.moneda)}</Text>
         </View>
       </Pressable>
-      <View style={{ marginTop: 8 }}><Barra valor={pct} color={pasada ? c.gasto : pct >= 80 ? c.aviso : VERDE} /></View>
-      <Text style={[s.sub, { marginTop: 4 }]}>{pasada ? `Te pasaste por ${money(-e.queda, r.moneda)}` : `Gastaste ${money(e.gastado, r.moneda)} (${Math.round(pct)}%)`}</Text>
+      <BarraProgreso valor={pct} color={pasada ? c.gasto : pct >= 80 ? c.aviso : VERDE} etiqueta={pasada ? `Te pasaste por ${money(-e.queda, r.moneda)}` : `Gastaste ${money(e.gastado, r.moneda)}`} />
 
       {sumando ? (
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center' }}>
-          <TextInput style={{ ...input, flex: 1, marginBottom: 0 }} placeholder="Cuánto sumás" placeholderTextColor={c.muted} keyboardType="decimal-pad" value={extra} onChangeText={setExtra} />
-          <Pressable onPress={agregar}><Text style={{ color: c.accent, fontWeight: '700' }}>Sumar</Text></Pressable>
-          <Pressable onPress={() => setSumando(false)}><Text style={{ color: c.muted }}>✕</Text></Pressable>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, alignItems: 'center' }}>
+          <TextInput style={{ ...input, flex: 1, marginBottom: 0 }} placeholder="Cuánto sumás" placeholderTextColor={c.muted} keyboardType="decimal-pad" value={extra} onChangeText={setExtra} autoFocus />
+          <ChipAccion t="Sumar" color={VERDE} fuerte onPress={agregar} />
+          <ChipAccion t="✕" onPress={() => setSumando(false)} />
         </View>
       ) : (
-        <Pressable onPress={() => { tap(); setSumando(true); }} style={{ marginTop: 8 }}><Text style={{ color: c.accent, fontWeight: '700' }}>＋ Apartar más plata</Text></Pressable>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+          <ChipAccion t="Apartar más" icono="mas" color={VERDE} fuerte onPress={() => { tap(); setSumando(true); }} />
+          <ChipAccion t={abierta ? 'Ocultar' : `Gastos (${e.gastos.length})`} onPress={() => { tap(); setAbierta(!abierta); }} />
+        </View>
       )}
 
       {abierta && (
@@ -126,10 +131,10 @@ const Item = ({ e, onEditar }: { e: EstadoReserva; onEditar: () => void }) => {
               {r.cuentaId ? ` hechos con ${cuentaNombre}` : ''}, de {[r.categoria && `categoría ${r.categoria}`, r.patron && `concepto con "${r.patron}"`].filter(Boolean).join(' o ') || 'ninguna categoría ni palabra (editala para asignarle una)'}. Si tu movimiento es más viejo, editá la reserva y cambiá la fecha de inicio.
             </Text>
           ) : e.gastos.slice(0, 15).map((m) => <Fila key={m.id} m={m} />)}
-          <View style={{ flexDirection: 'row', gap: 16, marginTop: 10, flexWrap: 'wrap' }}>
-            <Pressable onPress={() => { tap(); onEditar(); }}><Text style={{ color: c.accent, fontWeight: '700' }}>Editar</Text></Pressable>
-            <Pressable onPress={() => { tap(); guardarReserva({ ...r, activa: false }); }}><Text style={{ color: c.muted }}>Archivar</Text></Pressable>
-            <Pressable onPress={async () => { if (await confirmar('¿Borrar la reserva?', `Se borra "${r.nombre}". Tus movimientos no cambian.`, 'Borrar')) borrarReserva(r.id); }}><Text style={{ color: c.gasto }}>Borrar</Text></Pressable>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+            <ChipAccion t="Editar" icono="lapiz" color={c.accent} onPress={() => { tap(); onEditar(); }} />
+            <ChipAccion t="Archivar" onPress={() => { tap(); guardarReserva({ ...r, activa: false }); }} />
+            <ChipAccion t="Borrar" icono="basura" color={c.gasto} onPress={async () => { tap(); if (await confirmar('¿Borrar la reserva?', `Se borra "${r.nombre}". Tus movimientos no cambian.`, 'Borrar')) borrarReserva(r.id); }} />
           </View>
         </View>
       )}
@@ -159,38 +164,34 @@ export default function Reservas() {
 
   return (
     <PantallaTeclado>
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
-      <Tip id="reservas-ayuda" emoji="🗂️">
-        Una reserva es plata que apartás dentro de una cuenta para un fin (ej. $50.000 de Mercado Pago para Transportes). No mueve tu saldo: solo te muestra cuánto de lo que tenés ya está comprometido. Los gastos que coinciden (por categoría o por una palabra como "sube") la descuentan solos, y siguen contando como gasto normal.
-      </Tip>
+    <Encabezado titulo="Reservas" sub="Plata apartada para un fin" atras ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
       {form ? (
         <Formulario key={form === 'nueva' ? 'nueva' : form.id} previa={form === 'nueva' ? undefined : form} onListo={() => setForm(null)} />
       ) : grupos.length > 0 ? (
-        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-          <View style={{ flex: 1, backgroundColor: suave(VERDE), borderRadius: radio.l, padding: 14 }}>
-            <Text style={{ color: c.muted, fontSize: 13 }}>Te queda reservado</Text>
-            <Text style={{ color: VERDE, fontSize: 20, fontWeight: '700', marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{money(totalReservado, vista)}</Text>
-          </View>
-          <View style={{ flex: 1, backgroundColor: c.card, borderRadius: radio.l, padding: 14, borderWidth: 1, borderColor: c.border }}>
-            <Text style={{ color: c.muted, fontSize: 13 }}>Ya usaste</Text>
-            <Text style={{ color: c.text, fontSize: 20, fontWeight: '700', marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{money(totalGastado, vista)}</Text>
-          </View>
-        </View>
+        <>
+          <Hero etiqueta="Te queda reservado" valor={money(totalReservado, vista)} color={VERDE}>
+            <View style={{ flexDirection: 'row' }}>
+              <DatoHero etiqueta="Ya usaste" valor={money(totalGastado, vista)} />
+              <DatoHero etiqueta="Reservas" valor={`${estados.length}`} derecha />
+            </View>
+          </Hero>
+          <Tip id="reservas-ayuda" emoji="🗂️">No mueve tu saldo: te muestra cuánto ya está comprometido. Los gastos que coinciden la descuentan solos.</Tip>
+        </>
       ) : (
-        <Vacio icono="escudo" color={VERDE} titulo="Todavía no tenés reservas" texto="Apartá plata para un fin, como el transporte del mes, y mirá cuánto te queda." />
+        <Vacio icono="escudo" color={VERDE} titulo="Todavía no tenés reservas" texto="Apartá plata para un fin, como el transporte del mes." />
       )}
 
-      {grupos.map(([cuentaId, lista]) => {
+      {!form && grupos.map(([cuentaId, lista]) => {
         const cuenta = cuentas.find((x) => x.id === cuentaId);
         const monedas = [...new Set(lista.map((e) => e.reserva.moneda))];
         return (
-          <Card key={cuentaId || 'sin'}>
-            <Titulo t={cuenta ? cuenta.nombre : 'Sin cuenta específica'} />
+          <GrupoLista key={cuentaId || 'sin'} titulo={cuenta ? cuenta.nombre : 'Sin cuenta específica'} total={`${lista.length}`}>
             {cuenta && monedas.map((mon) => {
               const saldo = saldos.get(cuenta.id)?.[mon] ?? 0;
               const reservado = lista.filter((e) => e.reserva.moneda === mon).reduce((a, e) => a + Math.max(e.queda, 0), 0);
               return (
-                <View key={mon} style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, marginBottom: 8 }}>
+                <View key={mon} style={{ backgroundColor: c.card2, padding: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ color: c.muted }}>Tenés</Text><Text style={{ color: c.text, fontWeight: '700' }}>{money(saldo, mon)}</Text></View>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }}><Text style={{ color: c.muted }}>Reservado</Text><Text style={{ color: VERDE, fontWeight: '700' }}>−{money(reservado, mon)}</Text></View>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: c.border, marginTop: 6, paddingTop: 6 }}>
@@ -200,21 +201,20 @@ export default function Reservas() {
                 </View>
               );
             })}
-            {lista.map((e) => <Item key={e.reserva.id} e={e} onEditar={() => setForm(e.reserva)} />)}
-          </Card>
+            {lista.map((e, i) => <Item key={e.reserva.id} e={e} onEditar={() => setForm(e.reserva)} primero={!i} />)}
+          </GrupoLista>
         );
       })}
 
-      {archivadas.length > 0 && (
-        <Card>
-          <Titulo t={`Archivadas (${archivadas.length})`} />
-          {archivadas.map((r) => (
-            <View key={r.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6 }}>
-              <Text style={{ color: c.muted, flex: 1 }}>{r.nombre} · {money(r.monto, r.moneda)}</Text>
-              <Pressable onPress={() => { tap(); guardarReserva({ ...r, activa: true }); }}><Text style={{ color: c.accent, fontWeight: '700' }}>Reactivar</Text></Pressable>
+      {!form && archivadas.length > 0 && (
+        <GrupoLista titulo="Archivadas" total={`${archivadas.length}`}>
+          {archivadas.map((r, i) => (
+            <View key={r.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 14, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
+              <Text style={{ color: c.muted, flex: 1 }} numberOfLines={1}>{r.nombre} · {money(r.monto, r.moneda)}</Text>
+              <ChipAccion t="Reactivar" color={c.accent} onPress={() => { tap(); guardarReserva({ ...r, activa: true }); }} />
             </View>
           ))}
-        </Card>
+        </GrupoLista>
       )}
     </ScrollView>
     {!form && (

@@ -10,8 +10,9 @@ import { detectarTransferencias } from '../src/transferencias';
 import { convertir, useFinanzas } from '../src/store';
 import { c } from '../src/theme';
 import type { Moneda, Movimiento } from '../src/types';
-import { Card, centrado, Chip, MAX_FORM, s, SelectorMoneda, tap, Titulo } from '../src/ui';
+import { BarraAccion, Boton, Card, centrado, Chip, Encabezado, GrupoLista, MAX_FORM, s, SelectorMoneda, tap, Vacio } from '../src/ui';
 import { fechaCorta, money, ymdMenos } from '../src/util';
+import { Icono } from '../src/iconos';
 
 const MOSTRAR = 300; // filas de la vista previa (se importan todas las marcadas, se vean o no)
 
@@ -101,21 +102,30 @@ export default function Importar() {
     setTrabajando(false);
   };
 
-  const input = { backgroundColor: c.card2, color: c.text, borderRadius: 12, padding: 14, marginBottom: 12 } as const;
+  const input = { backgroundColor: c.card2, color: c.text, borderRadius: 14, padding: 14, marginBottom: 12 } as const;
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
-      <Card>
-        <Titulo t="Importar extracto" sub="Subí el Excel o CSV que descargás de tu banco o billetera virtual. La app detecta las columnas, evita lo que ya cargaste y sugiere categorías según tu historial. Los PDF todavía no." />
-        <Pressable onPress={elegir} disabled={trabajando} style={{ backgroundColor: c.accent, padding: 14, borderRadius: 14, alignItems: 'center' }}>
-          <Text style={{ color: c.sobre, fontWeight: '700' }}>{lectura ? 'Elegir otro archivo' : 'Elegir archivo (.xlsx, .xls, .csv)'}</Text>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <Encabezado titulo="Importar extracto" sub="Excel o CSV de tu banco o billetera" atras ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
+      {!lectura ? (
+        <Card>
+          <Vacio icono="carpeta" color={c.transferencia} titulo="Subí tu extracto" texto="Detecto las columnas, salteo lo que ya cargaste y sugiero categorías. Los PDF todavía no." accion="Elegir archivo" onPress={elegir} />
+        </Card>
+      ) : (
+        <Pressable onPress={elegir} disabled={trabajando} accessibilityRole="button" style={[s.card, { flexDirection: 'row', alignItems: 'center' }]}>
+          <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: c.card2, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}><Icono nombre="carpeta" color={c.transferencia} size={21} /></View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={s.titulo} numberOfLines={1}>{archivo}</Text>
+            <Text style={s.sub} numberOfLines={2}>{filas.length} movimientos leídos · {lectura.columnas}</Text>
+          </View>
+          <Text style={{ color: c.accent, fontWeight: '600', marginLeft: 8 }}>Cambiar</Text>
         </Pressable>
-        {!!error && <Text style={{ color: c.gasto, marginTop: 10, lineHeight: 19 }}>{error}</Text>}
-      </Card>
+      )}
+      {!!error && <Text style={{ color: c.gasto, marginBottom: 12, lineHeight: 19 }}>{error}</Text>}
 
       {lectura && (
         <>
           <Card>
-            <Titulo t={archivo} sub={`${filas.length} movimientos leídos. ${lectura.columnas}`} />
             <Text style={s.h}>Moneda del extracto</Text>
             <View style={{ alignSelf: 'flex-start', marginBottom: 14 }}><SelectorMoneda valor={moneda} onChange={(m) => { setMoneda(m); setManual({}); }} /></View>
             <Text style={s.h}>¿De qué cuenta es el extracto?</Text>
@@ -125,7 +135,7 @@ export default function Importar() {
               </View>
             )}
             <TextInput style={input} placeholder="Elegí una cuenta o escribí una nueva (ej. Banco Galicia)" placeholderTextColor={c.muted} value={metodo} onChangeText={setMetodo} />
-            {(!metodo.trim() || norm(metodo) === 'banco') && <Text style={{ color: c.aviso, fontSize: 12, marginBottom: 10 }}>Poné el nombre real de la cuenta (no "Banco" a secas): así se detectan las transferencias entre tus cuentas y cada saldo queda separado.</Text>}
+            {(!metodo.trim() || norm(metodo) === 'banco') && <Text style={{ color: c.aviso, fontSize: 12, marginBottom: 10 }}>Poné el nombre real de la cuenta (no "Banco" a secas) para separar saldos y detectar transferencias.</Text>}
             {lectura.sinSigno && (
               <>
                 <Text style={s.h}>Los importes vienen sin signo. Son…</Text>
@@ -137,33 +147,36 @@ export default function Importar() {
             )}
           </Card>
 
-          <Card>
-            <Titulo t={`${marcadas} de ${filas.length} se van a importar`} sub="Tocá una fila para incluirla o sacarla. Las que ya parecen cargadas vienen sin marcar." />
+          <Text style={[s.sub, { marginHorizontal: 4, marginBottom: 8 }]}>Tocá una fila para incluirla o sacarla. Las que ya parecen cargadas vienen sin marcar.</Text>
+          <GrupoLista titulo="Vista previa" total={`${marcadas} de ${filas.length}`}>
             {filas.slice(0, MOSTRAR).map((f, i) => {
               const sug = sugerir(f.concepto);
               const on = incluida(i);
               return (
-                <Pressable key={i} onPress={() => { tap(); setManual((m) => ({ ...m, [i]: !on })); }} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 9, opacity: on ? 1 : 0.45 }}>
-                  <Text style={{ color: on ? c.ingreso : c.muted, fontSize: 18, width: 28 }}>{on ? '✓' : '○'}</Text>
-                  <View style={{ flex: 1 }}>
+                <Pressable key={i} onPress={() => { tap(); setManual((m) => ({ ...m, [i]: !on })); }} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+                  style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 11, paddingHorizontal: 14, borderTopWidth: i ? 1 : 0, borderTopColor: c.border, opacity: on ? 1 : 0.45 }}>
+                  <View style={{ width: 24, height: 24, borderRadius: 7, marginRight: 12, borderWidth: 2, borderColor: on ? c.ingreso : c.border, backgroundColor: on ? c.ingreso : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{on && <Icono nombre="check" color={c.sobre} size={14} grosor={3} />}</View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={s.titulo} numberOfLines={1}>{f.concepto}</Text>
                     <Text style={s.sub} numberOfLines={1}>
                       {fechaCorta(f.fecha)}{f.hora ? ` ${f.hora}` : ''} · {sug?.categoria || 'Sin categoría'}
                       {dups[i] === 'exacto' ? ' · ya cargado' : dups[i] === 'probable' ? ' · posible duplicado' : ''}
                     </Text>
                   </View>
-                  <Text style={{ color: f.valor > 0 ? c.ingreso : c.gasto, fontWeight: '700' }}>{money(f.valor, moneda)}</Text>
+                  <Text style={{ color: f.valor > 0 ? c.ingreso : c.gasto, fontWeight: '700', marginLeft: 8 }}>{money(f.valor, moneda)}</Text>
                 </Pressable>
               );
             })}
-            {filas.length > MOSTRAR && <Text style={[s.sub, { marginTop: 8 }]}>…y {filas.length - MOSTRAR} más (se importan según su marca).</Text>}
-          </Card>
-
-          <Pressable onPress={importar} disabled={trabajando || !marcadas} style={{ backgroundColor: c.accent, padding: 16, borderRadius: 14, alignItems: 'center', opacity: trabajando || !marcadas ? 0.5 : 1 }}>
-            <Text style={{ color: c.sobre, fontWeight: '700', fontSize: 16 }}>{trabajando ? 'Importando…' : `Importar ${marcadas} movimientos`}</Text>
-          </Pressable>
+            {filas.length > MOSTRAR && <Text style={[s.sub, { padding: 14 }]}>…y {filas.length - MOSTRAR} más (se importan según su marca).</Text>}
+          </GrupoLista>
         </>
       )}
     </ScrollView>
+    {lectura && (
+      <BarraAccion>
+        <Boton titulo={trabajando ? 'Importando…' : `Importar ${marcadas} movimientos`} icono="check" onPress={importar} deshabilitado={trabajando || !marcadas} />
+      </BarraAccion>
+    )}
+    </View>
   );
 }

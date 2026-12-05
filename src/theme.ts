@@ -13,6 +13,9 @@ export const c = {
   transferencia: '#5dade2', // cambios y transferencias entre cuentas propias
   deuda: '#af7ac5',
   reserva: '#48c9b0',
+  ia: '#a685ff', // violeta: lo que hace la IA o se anotó solo (avisos del banco)
+  heroBg: '#141a24', // fondo del número principal (debajo de los brillos rosa y violeta)
+  heroBorde: '#2a2433',
   // Texto sobre fondos de color (botones, chips elegidos). El blanco no llega a 4,5:1 sobre rosa, verde ni amarillo.
   sobre: '#0b0f14',
 };
@@ -22,7 +25,7 @@ export const suave = (color: string, alfa = '24') => color + alfa;
 
 // Escalas del sistema de diseño (ver propuesta de rediseño). Usarlas en código nuevo en lugar de números sueltos.
 export const esp = { xs: 4, s: 8, m: 12, l: 16, xl: 24, xxl: 32 } as const;
-export const radio = { s: 8, m: 12, l: 16, total: 999 } as const;
+export const radio = { s: 8, m: 12, l: 16, xl: 22, total: 999 } as const;
 export const tipo = {
   heroe: { fontSize: 36, lineHeight: 40, fontWeight: '700' },
   t1: { fontSize: 22, lineHeight: 28, fontWeight: '700' },
@@ -67,6 +70,16 @@ const MET_INFO: Record<string, Info> = {
   'tarjeta debito': { emoji: '🏧', color: '#4d9de0' },
   paypal: { emoji: '🅿️', color: '#3b7bbf' },
   binance: { emoji: '🪙', color: '#f5c542' },
+  // Bancos y billeteras que se leen de los avisos: el color de su marca para el logo con iniciales
+  'naranja x': { emoji: '💳', color: '#ff8a5c' },
+  naranja: { emoji: '💳', color: '#ff8a5c' },
+  santander: { emoji: '🏦', color: '#ff5d6c' },
+  lemon: { emoji: '🍋', color: '#a3cb38' },
+  uala: { emoji: '📱', color: '#4d9de0' },
+  brubank: { emoji: '🏦', color: '#af7ac5' },
+  galicia: { emoji: '🏦', color: '#ffa94d' },
+  bbva: { emoji: '🏦', color: '#4d9de0' },
+  belo: { emoji: '📱', color: '#48c9b0' },
 };
 
 export const PALETA = ['#ff8a5c', '#5dade2', '#af7ac5', '#48c9b0', '#e056fd', '#a3cb38', '#f5c542', '#ff4fa3', '#4d9de0', '#ff5d6c'];

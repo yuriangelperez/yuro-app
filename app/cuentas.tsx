@@ -2,16 +2,18 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { avisar } from '../src/alerta';
-import { type Cuenta, emojiCuenta, esCuentaReserva, PROVEEDORES, proveedorDe, TIPOS_CUENTA, type TipoCuenta, tipoSugerido } from '../src/proveedores';
+import { type Cuenta, esCuentaReserva, PROVEEDORES, proveedorDe, TIPOS_CUENTA, type TipoCuenta, tipoSugerido } from '../src/proveedores';
 import { saldosPorCuenta, useDepositosReserva, useFinanzas, useTransferenciasSugeridas } from '../src/store';
 import { c } from '../src/theme';
 import type { Moneda } from '../src/types';
-import { Card, centrado, Chip, MAX_FORM, s, SelectorMoneda, tap, Tip, Titulo } from '../src/ui';
+import { BarraAccion, Boton, CampoFila, Card, centrado, Chip, ChipAccion, DatoHero, Encabezado, FormFila, FormTarjeta, GrupoLista, Hero, LogoApp, MAX_FORM, PantallaTeclado, s, SelectorMoneda, tap, Tip, Titulo, Vacio } from '../src/ui';
 import { fechaCorta, money, parseMonto } from '../src/util';
 import { Icono, iconoCuenta } from '../src/iconos';
 import { paraGastar } from '../src/proyeccion';
+import HojaProveedorPropio from '../src/HojaProveedorPropio';
+import type { ProveedorPropio } from '../src/proveedores';
 
-const input = { backgroundColor: c.card2, color: c.text, borderRadius: 10, padding: 10, fontSize: 16, marginBottom: 8 } as const;
+const input = { backgroundColor: c.card2, color: c.text, borderRadius: 12, padding: 10, fontSize: 16, marginBottom: 8 } as const;
 
 // Alta / edición de una cuenta. Al escribir el nombre se sugiere proveedor y tipo (ej. "Naranja X" → billetera).
 const Formulario = ({ previa, saldoActual, onListo }: { previa?: Cuenta; saldoActual?: number; onListo: () => void }) => {
@@ -25,6 +27,17 @@ const Formulario = ({ previa, saldoActual, onListo }: { previa?: Cuenta; saldoAc
   const [reserva, setReserva] = useState<boolean | null>(previa?.esReserva ?? null); // null: se decide por el nombre
   const esRes = esCuentaReserva({ nombre, esReserva: reserva ?? undefined });
   const [real, setReal] = useState(''); // conciliar: lo que dice tu banco/billetera hoy
+  const propios = useFinanzas((st) => st.proveedoresPropios);
+  // "Otro": hoja para agregar un banco o billetera que no está en la lista (o editar uno tuyo)
+  const [hojaOtro, setHojaOtro] = useState<{ previo?: ProveedorPropio } | null>(null);
+  const propioElegido = !proveedorId ? propios.find((p) => p.nombre.toLowerCase() === nombre.trim().toLowerCase()) : undefined;
+  const elegirPropio = (p: ProveedorPropio) => {
+    tap();
+    if (propioElegido?.id === p.id) return setNombre('');
+    setProveedorId(null);
+    setNombre(p.nombre);
+    setTipo(p.tipo);
+  };
 
   const elegirProveedor = (id: string) => {
     tap();
@@ -58,52 +71,68 @@ const Formulario = ({ previa, saldoActual, onListo }: { previa?: Cuenta; saldoAc
   };
 
   return (
-    <Card>
-      <Titulo t={previa ? 'Editar cuenta' : 'Nueva cuenta'} />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 4 }}>
-        {PROVEEDORES.map((p) => <Chip key={p.id} label={p.nombre} icono={iconoCuenta(p)} on={proveedorId === p.id} onPress={() => elegirProveedor(p.id)} />)}
+    <View>
+      {/* Logo y nombre grandes arriba, como el monto en los demás formularios */}
+      <View style={{ alignItems: 'center', paddingVertical: 10 }}>
+        <LogoApp nombre={nombre.trim() || '?'} size={64} />
+        <Text style={[s.h, { marginTop: 10, marginBottom: 0 }]}>{previa ? 'Editar cuenta' : 'Nueva cuenta'}</Text>
       </View>
-      <TextInput
-        style={input}
-        placeholder="Nombre (ej. Caja de ahorro Santander)"
-        placeholderTextColor={c.muted}
-        value={nombre}
-        onChangeText={(t) => { setNombre(t); if (!previa && !proveedorId) setTipo(tipoSugerido(t)); }}
-      />
-      <Text style={s.sub}>Tipo</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 6 }}>
+      <FormTarjeta>
+        <FormFila etiqueta="Nombre">
+          <CampoFila placeholder="Ej. Santander" value={nombre} onChangeText={(t) => { setNombre(t); if (!previa && !proveedorId) setTipo(tipoSugerido(t)); }} />
+        </FormFila>
+        <FormFila etiqueta="Moneda">
+          <SelectorMoneda valor={moneda} onChange={setMoneda} chico />
+        </FormFila>
+        <FormFila etiqueta="Saldo inicial">
+          <CampoFila placeholder={`0 ${moneda}`} keyboardType="decimal-pad" inputMode="decimal" value={saldo} onChangeText={setSaldo} />
+        </FormFila>
+        {/* Reserva: plata apartada (ej. una reserva de Mercado Pago). No cuenta para gastar y la IA la reconoce como destino de transferencias */}
+        <Pressable onPress={() => { tap(); setReserva(!esRes); }} accessibilityRole="switch" accessibilityState={{ checked: esRes }} style={{ flexDirection: 'row', alignItems: 'center', padding: 16 }}>
+          <View style={{ flex: 1, marginRight: 10 }}>
+            <Text style={{ color: c.text, fontSize: 15 }}>Es una reserva</Text>
+            <Text style={[s.sub, { marginTop: 2 }]}>Plata apartada: no cuenta para gastar</Text>
+          </View>
+          <Chip label={esRes ? 'Sí' : 'No'} on={esRes} onPress={() => { tap(); setReserva(!esRes); }} />
+        </Pressable>
+      </FormTarjeta>
+      <Text style={[s.h, { marginLeft: 4 }]}>Banco o billetera</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 }}>
+        {PROVEEDORES.map((p) => <Chip key={p.id} label={p.nombre} icono={iconoCuenta(p)} on={proveedorId === p.id} onPress={() => elegirProveedor(p.id)} />)}
+        {/* Los que agregaste vos con "Otro" (mantené apretado para editarlos) */}
+        {propios.map((p) => <Chip key={p.id} label={p.nombre} icono="billetera" on={propioElegido?.id === p.id} onPress={() => elegirPropio(p)} onLongPress={() => { tap(); setHojaOtro({ previo: p }); }} />)}
+        <Pressable onPress={() => { tap(); setHojaOtro({}); }} accessibilityRole="button" accessibilityLabel="Agregar otro banco o billetera"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: c.accent, marginRight: 8, marginBottom: 8 }}>
+          <Icono nombre="mas" color={c.accent} size={16} />
+          <Text style={{ color: c.accent, fontWeight: '600' }}>Otro</Text>
+        </Pressable>
+      </View>
+      {propioElegido && (
+        <Pressable onPress={() => { tap(); setHojaOtro({ previo: propioElegido }); }} hitSlop={8} accessibilityRole="button" style={{ marginLeft: 4, marginTop: -4, marginBottom: 12 }}>
+          <Text style={{ color: c.accent, fontWeight: '600' }}>Editar {propioElegido.nombre} (color, tipo, avisos) ›</Text>
+        </Pressable>
+      )}
+      <HojaProveedorPropio visible={!!hojaOtro} previo={hojaOtro?.previo} nombreInicial={!proveedorId && !propioElegido ? nombre.trim() : ''} onCerrar={() => setHojaOtro(null)}
+        onListo={(p) => { setProveedorId(null); setNombre(p.nombre); setTipo(p.tipo); }} />
+      <Text style={[s.h, { marginLeft: 4 }]}>Tipo</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 }}>
         {TIPOS_CUENTA.map((t) => <Chip key={t.t} label={t.label} on={tipo === t.t} onPress={() => setTipo(t.t)} />)}
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 6 }}>
-        <Text style={s.sub}>Moneda habitual</Text>
-        <SelectorMoneda valor={moneda} onChange={setMoneda} chico />
-      </View>
-      {/* Reserva: plata apartada (ej. una reserva de Mercado Pago). No cuenta para gastar y la IA la reconoce como destino de transferencias */}
-      <Pressable onPress={() => { tap(); setReserva(!esRes); }} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.card2, borderRadius: 12, padding: 12, marginBottom: 8 }}>
-        <View style={{ flex: 1, marginRight: 10 }}>
-          <Text style={{ color: c.text, fontWeight: '700' }}>Es una reserva</Text>
-          <Text style={[s.sub, { marginTop: 2 }]}>Plata apartada, como una reserva de Mercado Pago. No cuenta como plata para gastar.</Text>
-        </View>
-        <Chip label={esRes ? 'Sí' : 'No'} on={esRes} onPress={() => { tap(); setReserva(!esRes); }} />
-      </Pressable>
       {previa && saldoActual !== undefined && (
-        <View style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, marginBottom: 8 }}>
-          <Text style={{ color: c.text, fontWeight: '700' }}>Conciliar con tu {previa.nombre}</Text>
-          <Text style={[s.sub, { marginTop: 2 }]}>Según Yuro tenés {money(saldoActual, previa.moneda)}. Si tu banco o billetera dice otra cosa, escribí lo real y la diferencia se ajusta sola.</Text>
+        <View style={{ backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border, padding: 16, marginBottom: 14 }}>
+          <Text style={{ color: c.text, fontWeight: '700' }}>¿No coincide con tu {previa.nombre}?</Text>
+          <Text style={[s.sub, { marginTop: 2 }]}>Yuro calcula {money(saldoActual, previa.moneda)}. Escribí lo real y la diferencia se ajusta sola.</Text>
           <TextInput style={{ ...input, marginTop: 8, marginBottom: 0, backgroundColor: c.card }} placeholder={`Saldo real hoy en ${previa.moneda}`} placeholderTextColor={c.muted} keyboardType="decimal-pad" value={real} onChangeText={setReal} />
           {!!real.trim() && parseMonto(real) !== null && Math.abs((parseMonto(real) ?? 0) - saldoActual) >= 0.01 && (
             <Text style={{ color: c.aviso, fontSize: 12, marginTop: 6 }}>Diferencia: {money((parseMonto(real) ?? 0) - saldoActual, previa.moneda)}. Si es grande, puede faltar un movimiento o haber uno duplicado.</Text>
           )}
         </View>
       )}
-      <TextInput style={input} placeholder={`Saldo inicial en ${moneda} (opcional)`} placeholderTextColor={c.muted} keyboardType="decimal-pad" value={saldo} onChangeText={setSaldo} />
-      <Pressable onPress={guardar} disabled={!nombre.trim()} style={{ backgroundColor: nombre.trim() ? c.accent : c.border, borderRadius: 12, padding: 14, alignItems: 'center' }}>
-        <Text style={{ color: nombre.trim() ? c.sobre : c.muted, fontWeight: '800' }}>{previa ? 'Guardar cambios' : 'Crear cuenta'}</Text>
+      <Boton titulo={previa ? 'Guardar cambios' : 'Crear cuenta'} icono="check" onPress={guardar} deshabilitado={!nombre.trim()} />
+      <Pressable onPress={onListo} style={{ padding: 14, alignItems: 'center' }}>
+        <Text style={{ color: c.muted, fontWeight: '600' }}>Cancelar</Text>
       </Pressable>
-      <Pressable onPress={onListo} style={{ padding: 12, alignItems: 'center' }}>
-        <Text style={{ color: c.muted }}>Cancelar</Text>
-      </Pressable>
-    </Card>
+    </View>
   );
 };
 
@@ -136,16 +165,18 @@ export default function Cuentas() {
   const { convertirEnTransferencia, convertirEnDeposito, descartarTransferencia } = useFinanzas();
   const nombre = (id?: string | null) => cuentas.find((x) => x.id === id)?.nombre ?? '?';
 
-  const Fila = ({ cuenta }: { cuenta: Cuenta }) => {
+  const Fila = ({ cuenta, ultimo = false }: { cuenta: Cuenta; ultimo?: boolean }) => {
     const sal = saldos.get(cuenta.id) ?? {};
     const monedas = (Object.keys(sal) as Moneda[]).filter((m) => sal[m] !== 0 || m === cuenta.moneda);
     return (
-      <Pressable onPress={() => { tap(); setEditando(cuenta); }} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: c.border, opacity: cuenta.activa ? 1 : 0.55 }}>
-        <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: c.card2, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-          <Icono nombre={iconoCuenta(cuenta)} color={c.text} size={22} />
+      <Pressable onPress={() => { tap(); setEditando(cuenta); }} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: ultimo ? 0 : 1, borderBottomColor: c.border, opacity: cuenta.activa ? 1 : 0.55 }}>
+        <View style={{ marginRight: 12 }}>
+          {cuenta.proveedorId || proveedorDe(cuenta.nombre) ? <LogoApp nombre={cuenta.nombre} size={42} /> : (
+            <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: c.card2, alignItems: 'center', justifyContent: 'center' }}><Icono nombre={iconoCuenta(cuenta)} color={c.text} size={22} /></View>
+          )}
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={s.titulo}>{cuenta.nombre}</Text>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.titulo} numberOfLines={1}>{cuenta.nombre}</Text>
           <Text style={s.sub}>{TIPOS_CUENTA.find((t) => t.t === cuenta.tipo)?.label.replace(/^\S+\s/, '')}{cuenta.activa && !paraGastar(cuenta) ? ' · apartada' : ''}</Text>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
@@ -159,7 +190,9 @@ export default function Cuentas() {
   };
 
   if (editando) return (
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
+    <PantallaTeclado>
+    <Encabezado titulo="Mis cuentas" atras ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingTop: 0, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
       <Formulario previa={editando === 'nueva' ? undefined : editando} saldoActual={editando === 'nueva' ? undefined : saldos.get(editando.id)?.[editando.moneda] ?? 0} onListo={() => setEditando(null)} />
       {editando !== 'nueva' && (
         <Pressable
@@ -170,25 +203,40 @@ export default function Cuentas() {
         </Pressable>
       )}
     </ScrollView>
+    </PantallaTeclado>
   );
 
   return (
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }}>
-      <Tip id="cuentas-ayuda" emoji="🏦">
-        Una cuenta es dónde está tu plata: un banco, una billetera, efectivo. Cuando pasás plata de una a otra, usá Transferencia: no cuenta como gasto ni como ingreso. Archivar una cuenta la saca de las listas sin borrar sus movimientos.
-      </Tip>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <Encabezado titulo="Mis cuentas" sub="Dónde está tu plata" atras ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado(MAX_FORM) }}>
+      {/* Total por moneda, sumando todas las cuentas activas; abajo, lo que es para gastar (igual que el Inicio) */}
+      <Hero etiqueta="Total en tus cuentas" valor={money(totales[0]?.[1] ?? 0, totales[0]?.[0] ?? 'ARS')} color={(totales[0]?.[1] ?? 0) < 0 ? c.gasto : c.text}
+        nota={[...totales.slice(1).map(([m, v]) => money(v, m)), `${activas.length} ${activas.length === 1 ? 'cuenta activa' : 'cuentas activas'}`].join(' · ')}>
+        {hayApartadas ? (
+          <View style={{ flexDirection: 'row' }}>
+            <DatoHero etiqueta="Para gastar" valor={libres.map(([m, v]) => money(v, m)).join(' · ') || money(0, 'ARS')} color={c.ingreso} />
+          </View>
+        ) : undefined}
+      </Hero>
+      {activas.length >= 2 && (
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+          <ChipAccion t={hayTransf ? 'Transferir' : 'Transferir entre cuentas'} icono="repetir" color={c.transferencia} fuerte onPress={() => { tap(); router.push('/nuevo'); }} />
+        </View>
+      )}
+      <Tip id="cuentas-ayuda" emoji="🏦">Pasar plata de una cuenta a otra es una Transferencia: no cuenta como gasto ni ingreso.</Tip>
 
       {sugeridas.length > 0 && (
         <Card>
-          <Titulo t="¿Son transferencias entre tus cuentas?" sub="Figuran como un gasto en una cuenta y un ingreso en otra, así que inflan tus ingresos y gastos. Si las unís, dejan de contarse." />
+          <Titulo t="¿Son transferencias entre tus cuentas?" sub="Si las unís, dejan de inflar tus ingresos y gastos." />
           {sugeridas.slice(0, 8).map((p) => (
             <View key={p.clave} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border }}>
               <Text style={s.titulo}>{nombre(p.egreso.cuentaId)} → {nombre(p.ingreso.cuentaId)}</Text>
               <Text style={s.sub}>{money(p.ingreso.valor, p.ingreso.moneda)} · {fechaCorta(p.egreso.fecha)}{p.egreso.hora ? ` ${p.egreso.hora}` : ''}{p.segura ? ' · casi seguro' : ''}{p.comision > 0 ? ` · el banco se quedó ${money(p.comision, p.ingreso.moneda)}` : ''}</Text>
               <Text style={[s.sub, { marginTop: 2 }]} numberOfLines={1}>«{p.egreso.concepto}» y «{p.ingreso.concepto}»</Text>
-              <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
-                <Pressable onPress={() => { tap(true); convertirEnTransferencia(p); }}><Text style={{ color: c.accent, fontWeight: '700' }}>{p.comision > 0 ? 'Unir (y registrar la comisión)' : 'Unir en una transferencia'}</Text></Pressable>
-                <Pressable onPress={() => { tap(); descartarTransferencia(p.clave); }}><Text style={{ color: c.muted }}>No lo es</Text></Pressable>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                <ChipAccion t={p.comision > 0 ? 'Unir y registrar comisión' : 'Unir'} color={c.accent} fuerte onPress={() => { tap(true); convertirEnTransferencia(p); }} />
+                <ChipAccion t="No lo es" onPress={() => { tap(); descartarTransferencia(p.clave); }} />
               </View>
             </View>
           ))}
@@ -197,60 +245,39 @@ export default function Cuentas() {
 
       {depositos.length > 0 && (
         <Card>
-          <Titulo t="¿Es plata que pasaste a una reserva?" sub="Figuran como un gasto de categoría “Reserva”, pero la plata no salió de tu bolsillo: pasó de una cuenta tuya a otra. Si las convertís en transferencia, dejan de contarse como gasto." />
+          <Titulo t="¿Es plata que pasaste a una reserva?" sub="No salió de tu bolsillo: como transferencia deja de contar como gasto." />
           {depositos.slice(0, 10).map((d) => (
             <View key={d.clave} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border }}>
               <Text style={s.titulo}>{money(-d.mov.valor, d.mov.moneda)} · {fechaCorta(d.mov.fecha)}</Text>
               <Text style={s.sub} numberOfLines={1}>«{d.mov.concepto}»</Text>
               <Text style={[s.sub, { marginTop: 2 }]}>Pasaría de {d.origen.nombre} a {d.destino.nombre}</Text>
-              <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
-                <Pressable onPress={() => { tap(true); convertirEnDeposito(d); }}><Text style={{ color: c.accent, fontWeight: '700' }}>Convertir en transferencia</Text></Pressable>
-                <Pressable onPress={() => { tap(); descartarTransferencia(d.clave); }}><Text style={{ color: c.muted }}>Es un gasto</Text></Pressable>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                <ChipAccion t="Convertir en transferencia" color={c.accent} fuerte onPress={() => { tap(true); convertirEnDeposito(d); }} />
+                <ChipAccion t="Es un gasto" onPress={() => { tap(); descartarTransferencia(d.clave); }} />
               </View>
             </View>
           ))}
         </Card>
       )}
 
-      {/* Total por moneda, sumando todas las cuentas activas */}
-      <View style={{ marginBottom: 14 }}>
-        <Text style={s.h}>Total en tus cuentas</Text>
-        {totales.length === 0 ? <Text style={s.big}>{money(0, 'ARS')}</Text> : totales.map(([m, v], i) => (
-          <Text key={m} style={i === 0 ? { ...s.big, color: v < 0 ? c.gasto : c.text } : { color: v < 0 ? c.gasto : c.muted, fontSize: 18, fontWeight: '600', marginTop: 2 }}>{money(v, m)}</Text>
-        ))}
-        <Text style={[s.sub, { marginTop: 4 }]}>{activas.length} {activas.length === 1 ? 'cuenta activa' : 'cuentas activas'}</Text>
-        {hayApartadas && (
-          <Text style={[s.sub, { marginTop: 6 }]}>
-            Para gastar: <Text style={{ color: c.text, fontWeight: '700' }}>{libres.map(([m, v]) => money(v, m)).join(' · ') || money(0, 'ARS')}</Text>
-            {' '}(lo que ves en el Resumen). El resto está apartado en reservas, ahorro o exchanges.
-          </Text>
-        )}
-      </View>
-      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
-        <Pressable onPress={() => { tap(); setEditando('nueva'); }} style={{ flex: 1, backgroundColor: c.accent, borderRadius: 12, padding: 13, alignItems: 'center' }}>
-          <Text style={{ color: c.sobre, fontWeight: '700' }}>＋ Agregar cuenta</Text>
-        </Pressable>
-        {activas.length >= 2 && (
-          <Pressable onPress={() => { tap(); router.push('/nuevo'); }} style={{ flex: 1, backgroundColor: c.card, borderRadius: 12, padding: 13, alignItems: 'center' }}>
-            <Text style={{ color: c.transferencia, fontWeight: '700' }}>Transferir{hayTransf ? '' : ' entre cuentas'}</Text>
-          </Pressable>
-        )}
-      </View>
-      <Text style={[s.h, { marginLeft: 4, marginBottom: 8 }]}>Cuentas</Text>
-      <View style={{ backgroundColor: c.card, borderRadius: 16, overflow: 'hidden', marginBottom: 16 }}>
-        {activas.length === 0 && <Text style={[s.sub, { padding: 16 }]}>Todavía no tenés cuentas. Se crean solas con el método de cada movimiento, o podés agregarlas a mano.</Text>}
-        {activas.map((x) => <Fila key={x.id} cuenta={x} />)}
-      </View>
+      {activas.length === 0 ? (
+        <Vacio icono="billetera" color={c.transferencia} titulo="Todavía no tenés cuentas" texto="Se crean solas con cada movimiento, o agregalas a mano." />
+      ) : (
+        <GrupoLista titulo="Cuentas" total={`${activas.length}`}>
+          {activas.map((x, i) => <Fila key={x.id} cuenta={x} ultimo={i === activas.length - 1} />)}
+        </GrupoLista>
+      )}
 
       {archivadas.length > 0 && (
-        <Card>
-          <Pressable onPress={() => { tap(); setVerArchivadas(!verArchivadas); }}>
-            <Text style={s.sub}>{verArchivadas ? '▾' : '▸'} Archivadas ({archivadas.length})</Text>
-          </Pressable>
-          {verArchivadas && archivadas.map((x) => <Fila key={x.id} cuenta={x} />)}
-        </Card>
+        <GrupoLista titulo="Archivadas" accion={verArchivadas ? 'Ocultar' : `Ver (${archivadas.length})`} onAccion={() => setVerArchivadas(!verArchivadas)} sinTarjeta={!verArchivadas}>
+          {verArchivadas ? archivadas.map((x, i) => <Fila key={x.id} cuenta={x} ultimo={i === archivadas.length - 1} />) : null}
+        </GrupoLista>
       )}
-      <Text style={[s.sub, { marginTop: 4 }]}>Los saldos salen del saldo inicial de cada cuenta más sus movimientos. Un ahorro no cambia el saldo de la cuenta: la plata sigue ahí, solo queda marcada como ahorrada.</Text>
+      <Text style={[s.sub, { marginTop: 4, paddingHorizontal: 4 }]}>Saldo = saldo inicial + movimientos. Un ahorro no cambia el saldo: la plata sigue ahí, marcada como ahorrada.</Text>
     </ScrollView>
+    <BarraAccion>
+      <Boton titulo="Agregar cuenta" icono="mas" onPress={() => { tap(); setEditando('nueva'); }} />
+    </BarraAccion>
+    </View>
   );
 }

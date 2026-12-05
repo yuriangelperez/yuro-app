@@ -1,3 +1,6 @@
+import { buscarActualizacion } from '../src/actualizar';
+import { usarInter } from '../src/fuente'; // primero: tope al tamaño de letra del sistema y letra Inter
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold, useFonts } from '@expo-google-fonts/inter';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -5,6 +8,7 @@ import { AppState, View } from 'react-native';
 import { useSesion } from '../src/auth';
 import { useBloqueo } from '../src/bloqueo';
 import PantallaBloqueo from '../src/PantallaBloqueo';
+import PreguntaEntrante from '../src/PreguntaEntrante';
 import { nube } from '../src/nube';
 import { sincronizarMpAuto } from '../src/mp';
 import { supabase } from '../src/supabase';
@@ -28,8 +32,12 @@ async function conectarCuenta(uid: string) {
 }
 
 export default function Root() {
+  // Letra Inter: se espera a que cargue; si falla, la app sigue con la del sistema
+  const [fuentesOk, fuentesError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold });
+  if (fuentesOk) usarInter();
   const bloqueo = useBloqueo();
   useEffect(() => { bloqueo.iniciar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { buscarActualizacion(); }, []); // EAS Update: si hay una versión nueva publicada, se aplica al abrir
   // Si la app estuvo en segundo plano más de 30 segundos, vuelve a pedir el PIN
   useEffect(() => {
     let salida = 0;
@@ -80,7 +88,7 @@ export default function Root() {
     const cada = setInterval(() => { if (AppState.currentState === 'active') correr(false); }, 10 * 60_000); // y cada 10 min mientras la app está abierta
     return () => { sub.remove(); fin(); clearInterval(cada); };
   }, []);
-  if (sesion === undefined || !hidratado || !bloqueo.cargado) return <View style={{ flex: 1, backgroundColor: c.bg }} />; // leyendo la sesión guardada
+  if ((!fuentesOk && !fuentesError) || sesion === undefined || !hidratado || !bloqueo.cargado) return <View style={{ flex: 1, backgroundColor: c.bg }} />; // leyendo la sesión guardada
   if (bloqueo.bloqueado) return <PantallaBloqueo />; // los datos no se muestran hasta ingresar el PIN
   return (
     <>
@@ -92,28 +100,32 @@ export default function Root() {
         <Stack.Protected guard={acceso}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="nuevo" options={{ presentation: 'modal', title: 'Movimiento' }} />
-          <Stack.Screen name="presupuestos" options={{ title: 'Presupuestos' }} />
-          <Stack.Screen name="saldos" options={{ title: 'Tu dinero por moneda' }} />
-          <Stack.Screen name="importar" options={{ title: 'Importar extracto' }} />
-          <Stack.Screen name="planificados" options={{ title: 'Planificados' }} />
-          <Stack.Screen name="reglas" options={{ title: 'Reglas automáticas' }} />
+          <Stack.Screen name="presupuestos" options={{ title: 'Presupuestos', headerShown: false }} />
+          <Stack.Screen name="saldos" options={{ title: 'Tu dinero por moneda', headerShown: false }} />
+          <Stack.Screen name="plata" options={{ title: 'Resumen de tu plata', headerShown: false }} />
+          <Stack.Screen name="importar" options={{ title: 'Importar extracto', headerShown: false }} />
+          <Stack.Screen name="planificados" options={{ title: 'Planificados', headerShown: false }} />
+          <Stack.Screen name="reglas" options={{ title: 'Reglas automáticas', headerShown: false }} />
           <Stack.Screen name="categorias" options={{ title: 'Categorías' }} />
-          <Stack.Screen name="reservas" options={{ title: 'Reservas' }} />
-          <Stack.Screen name="ia" options={{ title: 'Asistente de IA' }} />
-          <Stack.Screen name="patrimonio" options={{ title: 'Patrimonio' }} />
-          <Stack.Screen name="deudas" options={{ title: 'Deudas' }} />
-          <Stack.Screen name="cuentas" options={{ title: 'Mis cuentas' }} />
-          <Stack.Screen name="revisar" options={{ title: 'Revisar mis datos' }} />
+          <Stack.Screen name="reservas" options={{ title: 'Reservas', headerShown: false }} />
+          <Stack.Screen name="ia" options={{ title: 'Sugerencias', headerShown: false }} />
+          <Stack.Screen name="patrimonio" options={{ title: 'Patrimonio', headerShown: false }} />
+          <Stack.Screen name="deudas" options={{ title: 'Deudas', headerShown: false }} />
+          <Stack.Screen name="cuentas" options={{ title: 'Mis cuentas', headerShown: false }} />
+          <Stack.Screen name="revisar" options={{ title: 'Revisar mis datos', headerShown: false }} />
           <Stack.Screen name="calculadora" options={{ title: 'Calculadora' }} />
-          <Stack.Screen name="efectivo" options={{ title: 'Efectivo y digital' }} />
-          <Stack.Screen name="recurrentes" options={{ title: 'Recurrentes' }} />
+          <Stack.Screen name="efectivo" options={{ title: 'Efectivo y digital', headerShown: false }} />
+          <Stack.Screen name="recurrentes" options={{ title: 'Recurrentes', headerShown: false }} />
           <Stack.Screen name="recurrente" options={{ presentation: 'modal', title: 'Recurrente' }} />
+          <Stack.Screen name="avisos" options={{ title: 'Lectura de avisos' }} />
+          <Stack.Screen name="aviso" options={{ headerShown: false, animation: 'none' }} />
         </Stack.Protected>
         {/* Rutas de regreso de Google y Mercado Pago (deep links): siempre disponibles, solo redirigen.
             Van al FINAL: cuando una ruta está protegida el router cae en la primera pantalla disponible, y esa tiene que ser el login o el inicio. */}
         <Stack.Screen name="auth" options={{ headerShown: false }} />
         <Stack.Screen name="mp" options={{ headerShown: false }} />
       </Stack>
+      {acceso && <PreguntaEntrante />}
     </>
   );
 }

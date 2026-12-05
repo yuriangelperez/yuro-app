@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, SectionList, Text, TextInput, View } from 'react-native';
 import { fechaDe } from '../../src/importar';
 import { useConversor, useFinanzas, useMovimientosMes } from '../../src/store';
 import { c, radio, suave, tipo as tipoTxt, TOQUE } from '../../src/theme';
 import { MONEDAS, type Moneda, type Tipo } from '../../src/types';
-import { Boton, Chip, EstadoSync, Fab, Fila, Hoja, MesSelector, Vacio, centrado, s, tap, useLayout, MAX } from '../../src/ui';
+import { Boton, Chip, Encabezado, EstadoSync, Fab, Fila, Hoja, Vacio, centrado, s, sinCategoria, tap, useLayout, MAX } from '../../src/ui';
+import { BotonIcono, PastillaMes } from '../../src/inicio';
 import { etiquetaDia, fechaCorta, hoyYmd, masReciente, money, ymdMenos } from '../../src/util';
 import { Icono } from '../../src/iconos';
 
@@ -27,6 +29,9 @@ const RANGOS: { r: Rango; label: string }[] = [
   { r: 'custom', label: 'Rango' },
 ];
 
+// Vistas rápidas arriba de la lista: los que se anotaron solos (avisos del banco) y los que quedaron sin categoría
+type Vista = 'todos' | 'auto' | 'revisar';
+
 const sinTildes = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 export default function Movimientos() {
@@ -37,8 +42,13 @@ export default function Movimientos() {
   const [hastaTxt, setHastaTxt] = useState('');
   const [tipo, setTipo] = useState<Tipo | null>(null);
   const [q, setQ] = useState('');
+  const [buscando, setBuscando] = useState(false); // el buscador se abre con la lupa del encabezado
   const [moneda, setMoneda] = useState<Moneda | null>(null);
   const [hoja, setHoja] = useState(false); // hoja de filtros
+  const [vistaRapida, setVistaRapida] = useState<Vista>('todos');
+  // Desde el Inicio ("se anotaron solos hoy") se llega con ?filtro=auto
+  const { filtro } = useLocalSearchParams<{ filtro?: string }>();
+  useEffect(() => { if (filtro === 'auto' || filtro === 'revisar') setVistaRapida(filtro); }, [filtro]);
   const { vista, conv } = useConversor();
 
   // Fechas del filtro (YYYY-MM-DD). null = sin límite. En "Este mes" manda el selector de mes de arriba.
@@ -61,6 +71,7 @@ export default function Movimientos() {
   const secciones = useMemo(() => {
     const busca = sinTildes(q.trim());
     const lista = movimientos
+      .filter((m) => vistaRapida === 'todos' || (vistaRapida === 'auto' ? m.origen === 'notificacion' : sinCategoria(m)))
       .filter((m) => !tipo || m.tipo === tipo || (tipo === 'Deuda' && m.tipo === 'Pago deuda')) // "Deudas" incluye los pagos
       .filter((m) => !moneda || m.moneda === moneda)
       .filter((m) => !busca || sinTildes([m.concepto, m.categoria, m.categoria2, m.metodo].join(' ')).includes(busca))
@@ -68,7 +79,8 @@ export default function Movimientos() {
     const porDia: Record<string, typeof lista> = {};
     for (const m of lista) (porDia[m.fecha] ??= []).push(m);
     return Object.entries(porDia).map(([fecha, data]) => ({ fecha, data, total: data.reduce((a, m) => a + (m.tipo === 'Transferencia' ? 0 : conv(m.valor, m.moneda)), 0) }));
-  }, [movimientos, tipo, q, moneda, vista, conv]);
+  }, [movimientos, vistaRapida, tipo, q, moneda, vista, conv]);
+  const paraRevisar = useMemo(() => movimientos.filter(sinCategoria).length, [movimientos]);
 
   const { ancho, escritorio } = useLayout();
   const nCols = !escritorio ? 1 : ancho - 230 >= 1250 ? 3 : 2;
@@ -100,38 +112,52 @@ export default function Movimientos() {
   if (rango !== 'mes') activos.push({ label: RANGOS.find((x) => x.r === rango)?.label ?? 'Rango', quitar: () => setRango('mes') });
   if (tipo) activos.push({ label: FILTROS.find((f) => f.tipo === tipo)?.label ?? tipo, quitar: () => setTipo(null) });
   if (moneda) activos.push({ label: moneda, quitar: () => setMoneda(null) });
-  const limpiar = () => { setRango('mes'); setTipo(null); setMoneda(null); };
-  const hayFiltro = !!q || activos.length > 0;
+  const limpiar = () => { setRango('mes'); setTipo(null); setMoneda(null); setVistaRapida('todos'); };
+  const hayFiltro = !!q || activos.length > 0 || vistaRapida !== 'todos';
   const vacio = hayFiltro
-    ? <Vacio icono="buscar" color={c.muted} titulo="Nada coincide" texto="Probá con otra palabra o quitá algún filtro." accion={activos.length ? 'Quitar filtros' : undefined} onPress={limpiar} />
+    ? <Vacio icono="buscar" color={c.muted} titulo="Nada coincide" texto="Probá con otra palabra o quitá algún filtro." accion={activos.length || vistaRapida !== 'todos' ? 'Quitar filtros' : undefined} onPress={limpiar} />
     : <Vacio icono="lista" color={c.accent} titulo="Sin movimientos este mes" texto="Cargá el primero con el botón + de abajo." />;
   const tituloDia = (fecha: string) => (rango === 'mes' ? etiquetaDia(fecha) : `${etiquetaDia(fecha)} · ${fechaCorta(fecha)}`);
   const etiqueta = { ...tipoTxt.etiqueta, color: c.muted, marginTop: 12, marginBottom: 8 } as const;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      {rango === 'mes' && <MesSelector />}
-      <View style={[{ paddingHorizontal: 16, paddingTop: rango === 'mes' ? 0 : 8 }, centrado(MAX)]}>
+      <Encabezado titulo="Movimientos" sub={cantidad ? `${cantidad} ${cantidad === 1 ? 'movimiento' : 'movimientos'}${hayFiltro ? ' con estos filtros' : ''}` : undefined}
+        derecha={<BotonIcono icono={buscando || q ? 'cerrar' : 'buscar'} etiqueta={buscando || q ? 'Cerrar búsqueda' : 'Buscar'} onPress={() => { if (buscando || q) { setQ(''); setBuscando(false); } else setBuscando(true); }} />} />
+      <View style={[{ paddingHorizontal: 16 }, centrado(MAX)]}>
+        {rango === 'mes' && <View style={{ marginBottom: 12 }}><PastillaMes /></View>}
         <EstadoSync />
-        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.card, borderRadius: radio.m, borderWidth: 1, borderColor: c.border, paddingHorizontal: 12, minHeight: TOQUE }}>
+        {(buscando || !!q) && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.card, borderRadius: 14, borderWidth: 1, borderColor: c.border, paddingHorizontal: 12, minHeight: TOQUE, marginBottom: 10 }}>
             <Icono nombre="buscar" color={c.muted} size={18} />
-            <TextInput style={{ flex: 1, color: c.text, paddingVertical: 10 }} placeholder="Buscar concepto o categoría" placeholderTextColor={c.muted} value={q} onChangeText={setQ} accessibilityLabel="Buscar" />
+            <TextInput style={{ flex: 1, color: c.text, paddingVertical: 10, fontSize: 15 }} placeholder="Buscar concepto o categoría" placeholderTextColor={c.muted} value={q} onChangeText={setQ} accessibilityLabel="Buscar" autoFocus={buscando && !q} />
             {!!q && (
               <Pressable onPress={() => setQ('')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Borrar búsqueda"><Icono nombre="cerrar" color={c.muted} size={16} /></Pressable>
             )}
           </View>
+        )}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8, flexGrow: 0 }}>
+          {([
+            { v: 'todos', label: 'Todos', color: c.text },
+            { v: 'auto', label: 'Automáticos', color: c.ia, icono: 'rayo' },
+            { v: 'revisar', label: `Para revisar${paraRevisar ? ` ${paraRevisar}` : ''}`, color: c.aviso },
+          ] as const).map((x) => {
+            const on = vistaRapida === x.v;
+            return (
+              <Pressable key={x.v} onPress={() => { tap(); setVistaRapida(on && x.v !== 'todos' ? 'todos' : x.v); }} accessibilityRole="button" accessibilityState={{ selected: on }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 14, borderRadius: radio.total, marginRight: 8, borderWidth: 1,
+                  borderColor: on ? c.text : x.v === 'revisar' && paraRevisar ? suave(c.aviso, '88') : c.border, backgroundColor: on ? c.text : c.card }}>
+                {'icono' in x && <Icono nombre={x.icono} color={on ? c.sobre : c.muted} size={14} />}
+                <Text style={{ color: on ? c.sobre : x.v === 'revisar' && paraRevisar ? c.aviso : c.muted, fontSize: 13, fontWeight: '600' }}>{x.label}</Text>
+              </Pressable>
+            );
+          })}
           <Pressable onPress={() => { tap(); setHoja(true); }} accessibilityRole="button" accessibilityLabel="Filtros"
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: TOQUE, paddingHorizontal: 12, borderRadius: radio.m, borderWidth: 1, borderColor: activos.length ? c.accent : c.border, backgroundColor: activos.length ? suave(c.accent) : c.card }}>
-            <Icono nombre="filtro" color={activos.length ? c.accent : c.text} size={18} />
-            <Text style={{ color: c.text, fontWeight: '600', fontSize: 14 }}>Filtros</Text>
-            {activos.length > 0 && (
-              <View style={{ minWidth: 20, height: 20, borderRadius: 10, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 }}>
-                <Text style={{ color: c.sobre, fontSize: 12, fontWeight: '700' }}>{activos.length}</Text>
-              </View>
-            )}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 14, borderRadius: radio.total, borderWidth: 1, borderColor: activos.length ? c.accent : c.border, backgroundColor: activos.length ? suave(c.accent) : c.card }}>
+            <Icono nombre="filtro" color={activos.length ? c.accent : c.muted} size={14} />
+            <Text style={{ color: activos.length ? c.text : c.muted, fontSize: 13, fontWeight: '600' }}>Filtros{activos.length ? ` ${activos.length}` : ''}</Text>
           </Pressable>
-        </View>
+        </ScrollView>
         {activos.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
             {activos.map((f) => (
@@ -144,19 +170,11 @@ export default function Movimientos() {
           </ScrollView>
         )}
         {cantidad > 0 && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: radio.l, borderWidth: 1, borderColor: c.border, paddingVertical: 10, paddingHorizontal: 14, marginBottom: 4 }}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: c.muted, fontSize: 12 }}>Entró</Text>
-              <Text style={{ color: c.ingreso, fontWeight: '700', fontSize: 15 }} numberOfLines={1} adjustsFontSizeToFit>{money(entro, vista)}</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: c.muted, fontSize: 12 }}>Salió</Text>
-              <Text style={{ color: c.gasto, fontWeight: '700', fontSize: 15 }} numberOfLines={1} adjustsFontSizeToFit>{money(salio, vista)}</Text>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={{ color: c.muted, fontSize: 12 }}>{cantidad} {cantidad === 1 ? 'movimiento' : 'movimientos'}</Text>
-              <Text style={{ color: totalFiltrado < 0 ? c.gasto : c.ingreso, fontWeight: '700', fontSize: 13 }}>{money(totalFiltrado, vista)}</Text>
-            </View>
+          // Balance del período en una línea (antes era un hero grande; el mockup prioriza la lista)
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 2, marginBottom: 4, paddingHorizontal: 2 }}>
+            <Text style={{ color: c.muted, fontSize: 13 }}>Entró <Text style={{ color: c.ingreso, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{money(entro, vista)}</Text></Text>
+            <Text style={{ color: c.muted, fontSize: 13 }}>Salió <Text style={{ color: c.text, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{money(salio, vista)}</Text></Text>
+            <Text style={{ color: c.muted, fontSize: 13 }}>{hayFiltro ? 'Balance filtrado' : 'Balance'} <Text style={{ color: totalFiltrado < 0 ? c.gasto : c.text, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{money(totalFiltrado, vista)}</Text></Text>
           </View>
         )}
       </View>
@@ -172,7 +190,9 @@ export default function Movimientos() {
                         <Text style={[s.h, { marginBottom: 0 }]}>{tituloDia(section.fecha)}</Text>
                         <Text style={{ color: c.muted, fontSize: 12 }}>{money(section.total, vista)}</Text>
                       </View>
-                      {section.data.map((m) => <Fila key={m.id} m={m} conFecha={false} />)}
+                      <View style={{ backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border, overflow: 'hidden' }}>
+                        {section.data.map((m) => <Fila key={m.id} m={m} conFecha={false} />)}
+                      </View>
                     </View>
                   ))}
                 </View>
@@ -185,14 +205,18 @@ export default function Movimientos() {
         sections={secciones}
         keyExtractor={(m) => m.id}
         stickySectionHeadersEnabled
-        contentContainerStyle={{ paddingBottom: 100, ...centrado(MAX) }}
+        contentContainerStyle={{ paddingBottom: 120, ...centrado(MAX) }}
         renderSectionHeader={({ section }) => (
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6, backgroundColor: c.bg }}>
             <Text style={[s.h, { marginBottom: 0 }]}>{tituloDia(section.fecha)}</Text>
-            <Text style={{ color: c.muted, fontSize: 12 }}>{money(section.total, vista)}</Text>
+            <Text style={{ color: c.muted, fontSize: 12, fontWeight: '600', letterSpacing: 0.4, fontVariant: ['tabular-nums'] }}>{(section.total > 0 ? '+' : '') + money(section.total, vista).replace(/^-/, '−')}</Text>
           </View>
         )}
-        renderItem={({ item }) => <Fila m={item} conFecha={false} />}
+        renderItem={({ item }) => (
+          // Como en el mockup: las filas van sobre el fondo, sin tarjeta; la de "¿Qué categoría es?" se resalta sola
+          <View style={{ marginHorizontal: 6 }}><Fila m={item} conFecha={false} /></View>
+        )}
+        renderSectionFooter={() => <View style={{ height: 10 }} />}
         ListEmptyComponent={vacio}
         refreshControl={<RefreshControl refreshing={sincronizando} onRefresh={sincronizar} tintColor={c.text} />}
       />

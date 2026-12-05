@@ -27,7 +27,7 @@ const ListaCategorias = ({ nivel, titulo }: { nivel: Nivel; titulo: string }) =>
             const i = catInfo(x);
             return (
               <Pressable key={x} onPress={() => { tap(); setEditando(x); }} accessibilityRole="button" accessibilityLabel={`Editar ${x}`} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, borderTopWidth: 1, borderTopColor: c.border }}>
-                <View style={{ width: 38, height: 38, borderRadius: 12, marginRight: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: suave(i.color) }}>
+                <View style={{ width: 38, height: 38, borderRadius: 14, marginRight: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: suave(i.color) }}>
                   <Icono nombre={i.icono ?? 'tag'} color={i.color} size={20} />
                 </View>
                 <Text style={{ color: c.text, flex: 1, fontSize: 15 }}>{x}</Text>

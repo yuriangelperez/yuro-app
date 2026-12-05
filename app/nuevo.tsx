@@ -1,6 +1,6 @@
 import { Link, router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { avisar, confirmar } from '../src/alerta';
 import { emparejar } from '../src/planificados';
 import { descripcion as descripcionRec } from '../src/recurrentes';
@@ -10,7 +10,10 @@ import { nuevoId } from '../src/nube';
 import { METODOS, c, catInfo, metInfo, radio, suave, tipo as tipoTxt, TOQUE } from '../src/theme';
 import { Icono, type NombreIcono, iconoCuenta, iconoMetodo } from '../src/iconos';
 import type { Moneda, Movimiento, Tipo } from '../src/types';
-import { BarraAccion, Boton, centrado, Chip, Interruptor, MAX_FORM, NuevaCategoria, PantallaTeclado, Segmentado, SelectorFecha, SelectorMoneda, tap } from '../src/ui';
+import { evaluarMonto, limpiarMonto, operarMonto } from '../src/calc';
+import ComoSeRegistro from '../src/ComoSeRegistro';
+import DetalleMovimiento from '../src/DetalleMovimiento';
+import { BarraAccion, Boton, centrado, Chip, Encabezado, Interruptor, MAX_FORM, NuevaCategoria, PantallaTeclado, Segmentado, SelectorFecha, SelectorMoneda, tap } from '../src/ui';
 import { horaAhora, hoyYmd, mesActual, money, ymdMenos } from '../src/util';
 
 const Etiqueta = ({ t }: { t: string }) => <Text style={{ ...tipoTxt.etiqueta, color: c.muted, marginBottom: 8, marginTop: 12 }}>{t}</Text>;
@@ -38,65 +41,50 @@ const AYUDA: Record<Tipo, string> = {
   Transferencia: 'Plata que pasás de una cuenta tuya a otra (ej. Mercado Pago → Naranja X). No cuenta como gasto ni ingreso.',
 };
 
-// ---- Calculadora ----
-// La expresión usa coma decimal y "+"/"−" (ej. "1500+2300,5").
-const evaluar = (expr: string) =>
-  (expr.replace(/−/g, '-').match(/[+-]?[^+-]+/g) ?? []).reduce((a, t) => a + (parseFloat(t.replace(',', '.')) || 0), 0);
-const conMiles = (expr: string) => expr.replace(/\d+/g, (d, i, str) => (str[i - 1] === ',' ? d : d.replace(/\B(?=(\d{3})+(?!\d))/g, '.')));
+// ---- Monto ----
+// Se escribe con el teclado numérico del celu (o el de la compu). Acepta coma o punto decimal y sumas/restas (ver evaluarMonto).
+const evaluar = evaluarMonto;
 const aExpr = (n: number) => (n ? String(Math.round(n * 100) / 100).replace('.', ',') : '');
 
-const TECLAS = [['7', '8', '9', '⌫'], ['4', '5', '6', '+'], ['1', '2', '3', '−'], [',', '0', '000', '=']];
-
-const pulsar = (expr: string, k: string) => {
-  const ultimo = expr.slice(-1);
-  const esOp = (x: string) => x === '+' || x === '−';
-  if (k === '⌫') return expr.slice(0, -1);
-  if (k === '=') return aExpr(Math.max(0, evaluar(expr)));
-  if (esOp(k)) return !expr ? expr : esOp(ultimo) ? expr.slice(0, -1) + k : expr + k;
-  const numero = expr.split(/[+−]/).pop() ?? '';
-  if (k === ',') return numero.includes(',') ? expr : expr + (numero ? ',' : '0,');
-  if (numero.includes(',') && numero.split(',')[1].length >= 2) return expr; // máximo 2 decimales
-  if (!numero && k === '000') return expr + '0';
-  if (numero === '0' && k !== ',') return expr.slice(0, -1) + (k === '000' ? '0' : k);
-  return expr + k;
-};
-
-const Teclado = ({ onKey, onLimpiar }: { onKey: (k: string) => void; onLimpiar: () => void }) => (
-  <View style={{ marginBottom: 12 }}>
-    {TECLAS.map((fila) => (
-      <View key={fila.join()} style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-        {fila.map((k) => {
-          const especial = '⌫+−='.includes(k);
-          return (
-            <Pressable
-              key={k}
-              onPress={() => { tap(); onKey(k); }}
-              onLongPress={k === '⌫' ? () => { tap(true); onLimpiar(); } : undefined}
-              style={({ pressed }) => ({ flex: 1, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? c.border : especial ? c.card2 : c.card, borderWidth: 1, borderColor: c.border })}
-            >
-              <Text style={{ color: k === '=' ? c.accent : c.text, fontSize: 22, fontWeight: especial ? '700' : '500' }}>{k}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    ))}
-    <Text style={{ color: c.muted, fontSize: 11, textAlign: 'center' }}>Podés sumar y restar (ej. 1500+2300). Mantené ⌫ para borrar todo.{Platform.OS === 'web' ? ' En la compu escribí con el teclado.' : ''}</Text>
-  </View>
-);
-
-const Monto = ({ expr, moneda, color, activo, onPress, titulo, nota }: { expr: string; moneda: Moneda; color: string; activo: boolean; onPress: () => void; titulo?: string; nota?: string }) => {
+const Monto = ({ expr, moneda, color, activo, onChange, onFocus, titulo, nota, autoFocus }: { expr: string; moneda: Moneda; color: string; activo: boolean; onChange: (t: string) => void; onFocus: () => void; titulo?: string; nota?: string; autoFocus?: boolean }) => {
   const tieneOp = /[+−]/.test(expr.slice(1));
   return (
-    <Pressable onPress={() => { tap(); onPress(); }} style={{ backgroundColor: c.card, borderRadius: 16, padding: 14, borderWidth: 2, borderColor: activo ? color : c.border, marginBottom: 10 }}>
+    <View style={{ paddingVertical: 14, paddingHorizontal: 14, marginBottom: 10, alignItems: 'center', borderRadius: 24, backgroundColor: suave(color, activo ? '14' : '0a') }}>
       {titulo && <Text style={{ color: c.muted, fontSize: 12, marginBottom: 2 }}>{titulo}</Text>}
-      <Text style={{ color: expr ? color : c.muted, fontSize: tieneOp ? 22 : 34, fontWeight: '800' }} numberOfLines={1} adjustsFontSizeToFit>
-        {expr ? `${moneda === 'ARS' ? '$' : moneda + ' '}${conMiles(expr)}` : `${moneda === 'ARS' ? '$' : moneda + ' '}0`}
-      </Text>
+      {/* Monto grande y centrado: el ancho del campo sigue a lo escrito para que el signo quede pegado al número */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', maxWidth: '100%' }}>
+        <Text style={{ color: c.muted, fontSize: 26, fontWeight: '700', marginRight: 6 }}>{moneda === 'ARS' ? '$' : moneda}</Text>
+        <TextInput
+          value={expr}
+          onChangeText={(t) => onChange(limpiarMonto(t))}
+          onFocus={onFocus}
+          autoFocus={autoFocus}
+          keyboardType="decimal-pad"
+          inputMode="decimal"
+          placeholder="0"
+          placeholderTextColor={c.muted}
+          accessibilityLabel={titulo ?? 'Monto'}
+          style={{ width: Math.max(60, (expr.length || 1) * 31 + 12), maxWidth: '85%', color: expr ? color : c.muted, fontSize: 52, fontWeight: '800', letterSpacing: -1.5, paddingVertical: 2, textAlign: 'center', outlineStyle: 'none' } as object}
+        />
+      </View>
       {tieneOp && <Text style={{ color: c.text, fontSize: 18, fontWeight: '700' }}>= {money(evaluar(expr), moneda)}</Text>}
       {nota && <Text style={{ color: c.muted, fontSize: 11, marginTop: 2 }}>{nota}</Text>}
-    </Pressable>
+    </View>
   );
 };
+
+// Atajos de cuenta que el teclado numérico del celu no trae: sumar, restar y resolver.
+const Operaciones = ({ onOp }: { onOp: (op: '+' | '−' | '=') => void }) => (
+  <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12, alignItems: 'center' }}>
+    {(['+', '−', '='] as const).map((op) => (
+      <Pressable key={op} onPress={() => { tap(); onOp(op); }} accessibilityRole="button" accessibilityLabel={op === '+' ? 'Sumar' : op === '−' ? 'Restar' : 'Calcular'}
+        style={{ width: 52, height: 40, borderRadius: 14, backgroundColor: c.card2, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: op === '=' ? c.accent : c.text, fontSize: 20, fontWeight: '700' }}>{op}</Text>
+      </Pressable>
+    ))}
+    <Text style={{ color: c.muted, fontSize: 12, flex: 1 }}>Podés sumar y restar (ej. 1500+2300).</Text>
+  </View>
+);
 
 export default function Nuevo() {
   // monto/tipo vienen de la calculadora; plan=1 abre la pantalla para planificar y planId para editar un planificado
@@ -111,6 +99,8 @@ export default function Nuevo() {
   // Modo planificado: las mismas opciones que un movimiento, pero se guarda como pendiente en Planificados
   const planEdit = !previo && planId ? planificados.find((p) => p.id === planId) : undefined;
   const modoPlan = !previo && (planParam === '1' || !!planEdit);
+  // Un movimiento ya cargado se abre primero en modo lectura (detalle); el lápiz pasa al formulario
+  const [viendo, setViendo] = useState(!!previo);
 
   const [tipo, setTipo] = useState<Tipo>(previo?.tipo ?? planEdit?.tipo ?? (tipoParam === 'Ingreso' ? 'Ingreso' : tipoParam === 'Ahorro' ? 'Ahorro' : 'Egreso'));
   const [expr, setExpr] = useState(previo ? aExpr(Math.abs(previo.valor)) : planEdit ? aExpr(Math.abs(planEdit.valor)) : montoParam ?? '');
@@ -129,7 +119,8 @@ export default function Nuevo() {
   const [repetir, setRepetir] = useState(false); // crear un recurrente con este movimiento
   const { recurrentes, guardarRecurrente } = useFinanzas();
   const yaRecurrente = previo && recurrentes.find((r) => r.tipo === previo.tipo && r.concepto.trim().toLowerCase() === previo.concepto.trim().toLowerCase());
-  const [campo, setCampo] = useState<'a' | 'b' | null>(previo || planEdit ? null : 'a'); // monto con el teclado abierto
+  const [campo, setCampo] = useState<'a' | 'b' | null>(null); // monto que se está escribiendo
+  const enfocarAlAbrir = !previo && !planEdit; // alta nueva: el teclado numérico se abre solo
   const [concepto, setConcepto] = useState(previo?.concepto ?? planEdit?.concepto ?? '');
   const [metodo, setMetodo] = useState(previo?.metodo ?? (planEdit?.metodo || 'Efectivo'));
   const cuentas = useFinanzas((st) => st.cuentas);
@@ -169,7 +160,7 @@ export default function Nuevo() {
   const [cuotasManual, setCuotasManual] = useState<boolean | null>(null); // null = automático
   const puedeCuotas = tipo === 'Egreso' && !esTransf;
   const credito = !esTransf && (cuotasManual ?? cuotasAuto) && (puedeCuotas || cuotasAuto);
-  const input = { backgroundColor: c.card, color: c.text, borderRadius: 12, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: c.border } as const;
+  const input = { backgroundColor: c.card, color: c.text, borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: c.border } as const;
 
   // Sugerencias: conceptos que ya usaste (los más frecuentes, o los que coinciden con lo que escribís)
   const sugerencias = useMemo(() => {
@@ -351,33 +342,20 @@ export default function Nuevo() {
     router.back();
   };
 
-  const setActivo = campo === 'b' ? setExpr2 : setExpr;
 
   // Cambio: al escribir un monto, el otro se completa con la cotización del día (si está vacío o ya era automático).
   // Si escribís en el automático, pasa a ser tuyo y no se recalcula más.
-  const onKey = (k: string) => {
-    const pisar = cambioDoble && auto === campo; // el número calculado se reemplaza, no se le agregan dígitos
-    setActivo((e) => pulsar(pisar && k !== '⌫' ? '' : e, k));
-    if (!cambioDoble || !campo) return;
-    const otro = campo === 'a' ? 'b' : 'a';
-    if (auto === campo) setAuto(null);
+  const escribir = (cual: 'a' | 'b', texto: string) => {
+    (cual === 'b' ? setExpr2 : setExpr)(texto);
+    if (!cambioDoble) return;
+    const otro = cual === 'a' ? 'b' : 'a';
+    if (auto === cual) setAuto(null);
     else if (auto === otro || !(otro === 'a' ? expr : expr2)) setAuto(otro);
   };
-  // En la web (compu) el monto se escribe con el teclado físico: números, coma o punto, + y −, borrar y Enter (=)
-  const onKeyRef = useRef(onKey);
-  onKeyRef.current = onKey;
-  useEffect(() => {
-    const doc = (globalThis as unknown as { document?: { addEventListener: (t: string, f: (e: TeclaWeb) => void) => void; removeEventListener: (t: string, f: (e: TeclaWeb) => void) => void } }).document;
-    if (Platform.OS !== 'web' || !campo || !doc) return;
-    type TeclaWeb = { key: string; target: { tagName?: string } | null; ctrlKey: boolean; metaKey: boolean; altKey: boolean; preventDefault: () => void };
-    const alTeclear = (e: TeclaWeb) => {
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || e.ctrlKey || e.metaKey || e.altKey) return; // escribiendo en otro campo, o un atajo del navegador
-      const k = /^\d$/.test(e.key) ? e.key : e.key === ',' || e.key === '.' ? ',' : e.key === '+' ? '+' : e.key === '-' ? '−' : e.key === 'Backspace' ? '⌫' : e.key === 'Enter' || e.key === '=' ? '=' : null;
-      if (k) { e.preventDefault(); onKeyRef.current(k); }
-    };
-    doc.addEventListener('keydown', alTeclear);
-    return () => doc.removeEventListener('keydown', alTeclear);
-  }, [campo]);
+  const operar = (op: '+' | '−' | '=') => {
+    const cual = campo ?? 'a';
+    escribir(cual, operarMonto(cual === 'b' ? expr2 : expr, op));
+  };
   useEffect(() => {
     if (!cambioDoble || !auto) return;
     const [src, de, a2] = auto === 'b' ? [expr, moneda, moneda2] : [expr2, moneda2, moneda];
@@ -394,28 +372,19 @@ export default function Nuevo() {
   const hayOpciones = (puedeCuotas && !cambioDoble) || puedePlanificar || puedeRepetir || !!yaRecurrente;
   const textoGuardar = modoPlan ? (planEdit ? 'Guardar cambios' : 'Guardar planificado') : previo ? (puedePlanificar && esPlan && !planDePrevio && !planYaPaso ? 'Pasar a pendiente' : 'Guardar cambios') : cambioDoble ? 'Registrar cambio' : puedePlanificar && esPlan && planSel === 'nuevo' ? 'Guardar como pendiente' : 'Guardar';
 
+  if (previo && viendo) return (
+    <>
+      <Stack.Screen options={{ headerShown: false, title: 'Movimiento' }} />
+      <DetalleMovimiento m={previo} onEditar={() => { tap(); setViendo(false); }} onEliminar={onEliminar} />
+    </>
+  );
+
   return (
     <PantallaTeclado>
-    {modoPlan && <Stack.Screen options={{ title: planEdit ? 'Editar planificado' : 'Nuevo planificado' }} />}
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
-      {/* Tipo */}
-      <Segmentado opciones={tiposPrincipales.map((x) => ({ valor: x.t, label: x.label }))} valor={tipo} onChange={setTipo} colorDe={colorTipo} />
-      {tiposOtros.length > 0 && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-          {tiposOtros.map((x) => {
-            const on = tipo === x.t;
-            return (
-              <Pressable key={x.t} onPress={() => { tap(); setTipo(x.t); }} accessibilityRole="radio" accessibilityState={{ selected: on }}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: radio.total, borderWidth: 1, borderColor: on ? x.color : c.border, backgroundColor: on ? suave(x.color) : 'transparent' }}>
-                <Icono nombre={x.icono} color={on ? x.color : c.muted} size={16} />
-                <Text style={{ color: on ? c.text : c.muted, fontSize: 13, fontWeight: '600' }}>{x.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
-      <Text style={{ ...tipoTxt.sub, color: c.muted, marginTop: 8, marginBottom: 16, marginLeft: 4 }}>{AYUDA[tipo]}{modoPlan ? ' Queda pendiente en Planificados y no cuenta en tus saldos hasta que se cumpla.' : ''}</Text>
-
+    <Stack.Screen options={{ headerShown: false }} />
+    <Encabezado atras ancho={MAX_FORM} titulo={modoPlan ? (planEdit ? 'Editar planificado' : 'Nuevo planificado') : previo ? 'Editar movimiento' : 'Nuevo movimiento'}
+      sub={modoPlan ? 'Todavía no pasó: no toca tus saldos' : undefined} />
+    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 32, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
       {/* Monto(s) */}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
         <Text style={{ ...tipoTxt.etiqueta, color: c.muted }}>{cambioDoble ? 'Entregás' : 'Monto'}</Text>
@@ -433,7 +402,9 @@ export default function Nuevo() {
         moneda={enArs ? 'ARS' : moneda}
         color={cambioDoble ? c.gasto : color}
         activo={campo === 'a'}
-        onPress={() => setCampo(campo === 'a' ? null : 'a')}
+        onChange={(x) => escribir('a', x)}
+        onFocus={() => setCampo('a')}
+        autoFocus={enfocarAlAbrir}
         nota={
           cambioDoble ? (auto === 'a' && expr ? notaAuto : undefined)
           : enArs && a > 0 ? (convertido ? `= ${money(convertido, moneda)} con la cotización de hoy` : `Falta la cotización de ${moneda}`)
@@ -460,7 +431,7 @@ export default function Nuevo() {
             <Text style={{ ...tipoTxt.etiqueta, color: c.muted }}>Recibís</Text>
             <SelectorMoneda valor={moneda2} onChange={setMoneda2} chico />
           </View>
-          <Monto expr={expr2} moneda={moneda2} color={c.ingreso} activo={campo === 'b'} onPress={() => setCampo(campo === 'b' ? null : 'b')} nota={auto === 'b' && expr2 ? notaAuto : undefined} />
+          <Monto expr={expr2} moneda={moneda2} color={c.ingreso} activo={campo === 'b'} onChange={(x) => escribir('b', x)} onFocus={() => setCampo('b')} nota={auto === 'b' && expr2 ? notaAuto : undefined} />
           {tasa && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10, marginLeft: 4 }}>
               <Icono nombre="cambio" color={c.transferencia} size={16} />
@@ -472,7 +443,25 @@ export default function Nuevo() {
           )}
         </>
       )}
-      {campo && <Teclado onKey={onKey} onLimpiar={() => { setActivo(''); if (auto === campo) setAuto(null); }} />}
+      <Operaciones onOp={operar} />
+      {/* Tipo */}
+      <Segmentado opciones={tiposPrincipales.map((x) => ({ valor: x.t, label: x.label }))} valor={tipo} onChange={setTipo} colorDe={colorTipo} />
+      {tiposOtros.length > 0 && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+          {tiposOtros.map((x) => {
+            const on = tipo === x.t;
+            return (
+              <Pressable key={x.t} onPress={() => { tap(); setTipo(x.t); }} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: radio.total, borderWidth: 1, borderColor: on ? x.color : c.border, backgroundColor: on ? suave(x.color) : 'transparent' }}>
+                <Icono nombre={x.icono} color={on ? x.color : c.muted} size={16} />
+                <Text style={{ color: on ? c.text : c.muted, fontSize: 13, fontWeight: '600' }}>{x.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      <Text style={{ ...tipoTxt.sub, color: c.muted, marginTop: 8, marginBottom: 16, marginLeft: 4 }}>{AYUDA[tipo]}{modoPlan ? ' Queda pendiente en Planificados y no cuenta en tus saldos hasta que se cumpla.' : ''}</Text>
+
 
       {/* Concepto + sugerencias */}
       <TextInput
@@ -652,9 +641,10 @@ export default function Nuevo() {
           <Text style={{ color: c.gasto, fontWeight: '600' }}>{planEdit ? 'Borrar planificado' : 'Eliminar movimiento'}</Text>
         </Pressable>
       )}
+      {previo?.origen === 'notificacion' && <ComoSeRegistro m={previo} />}
     </ScrollView>
     <BarraAccion>
-      <Boton titulo={textoGuardar} onPress={onGuardar} color={color} icono="check" />
+      <Boton titulo={textoGuardar} onPress={onGuardar} icono="check" />
     </BarraAccion>
     </PantallaTeclado>
   );

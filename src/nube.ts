@@ -5,7 +5,7 @@ import type { Deuda } from './deudas';
 import type { Planificado } from './planificados';
 import type { Regla } from './reglas';
 import type { Reserva } from './reservas';
-import type { Cuenta, TipoCuenta } from './proveedores';
+import type { Cuenta, ProveedorPropio, TipoCuenta } from './proveedores';
 import { MONEDAS, type Moneda, type Movimiento, type Origen, type Tipo } from './types';
 
 // Capa de acceso a Supabase (schema "yuro"). La seguridad la da RLS: cada usuario solo ve sus filas.
@@ -133,7 +133,23 @@ type FilaReserva = { id: string; nombre: string; monto: number | string; moneda:
 const aReserva = (f: FilaReserva): Reserva => ({ id: f.id, nombre: f.nombre, monto: Number(f.monto), moneda: f.moneda, cuentaId: f.cuenta_id, categoria: f.categoria, patron: f.patron, mensual: f.mensual, desde: f.desde, activa: f.activa });
 const aFilaReserva = (r: Reserva) => ({ id: r.id, nombre: r.nombre, monto: r.monto, moneda: r.moneda, cuenta_id: r.cuentaId, categoria: r.categoria, patron: r.patron, mensual: r.mensual, desde: r.desde, activa: r.activa });
 
+type FilaPropio = { id: string; nombre: string; tipo: TipoCuenta; color: string; leer_avisos: boolean };
+const aFilaPropio = (p: ProveedorPropio) => ({ id: p.id, nombre: p.nombre, tipo: p.tipo, color: p.color, leer_avisos: p.leerAvisos });
+
 export const nube = {
+  // Bancos y billeteras agregados con "Otro" (migración 20261205; sin ella, la app los deja solo en el teléfono)
+  async listarProveedoresPropios(): Promise<ProveedorPropio[]> {
+    const { data, error } = await supabase.from('proveedores_propios').select('id, nombre, tipo, color, leer_avisos').order('created_at');
+    fallar(error);
+    return ((data ?? []) as FilaPropio[]).map((f) => ({ id: f.id, nombre: f.nombre, tipo: f.tipo, color: f.color, leerAvisos: f.leer_avisos }));
+  },
+  async guardarProveedoresPropios(ps: ProveedorPropio[]) {
+    if (ps.length) fallar((await supabase.from('proveedores_propios').upsert(ps.map(aFilaPropio))).error);
+  },
+  async borrarProveedorPropio(id: string) {
+    fallar((await supabase.from('proveedores_propios').delete().eq('id', id)).error);
+  },
+
   async listarReglas(): Promise<Regla[]> {
     const { data, error } = await supabase.from('reglas_categoria').select('*').order('created_at');
     fallar(error);
@@ -297,6 +313,7 @@ export const nube = {
     for (const t of ['planificados', 'movimientos', 'reservas', 'deudas', 'reglas_categoria', 'presupuestos', 'recurrentes', 'categorias', 'saldos_iniciales', 'importaciones', 'cuentas']) {
       fallar((await supabase.from(t).delete().eq('user_id', uid)).error);
     }
+    await supabase.from('proveedores_propios').delete().eq('user_id', uid); // tabla opcional: si no existe, se sigue
     fallar((await supabase.from('perfiles').update({ meta_ahorro_nombre: null, meta_ahorro_monto: null, meta_ahorro_moneda: null }).eq('id', uid)).error);
   },
 

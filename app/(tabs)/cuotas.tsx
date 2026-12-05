@@ -4,9 +4,8 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { calcularCuotas, cuotasPlanificadas, type Plan, proyeccion, siguienteCuota } from '../../src/cuotas';
 import { useConversor, useFinanzas } from '../../src/store';
 import { c, catInfo } from '../../src/theme';
-import { Avatar, Barra, Card, Columnas, MesSelector, Tip, Titulo, centrado, s, tap } from '../../src/ui';
+import { Avatar, Barra, Card, Columnas, DatoHero, Encabezado, Hero, MesSelector, Tip, Titulo, centrado, s, tap, useLayout } from '../../src/ui';
 import { MESES, etiquetaMes, fechaCorta, mesActual, money, moneyCorto } from '../../src/util';
-import { Icono, iconoDe } from '../../src/iconos';
 
 const nombreMes = (ym: string) => `${MESES[+ym.slice(5) - 1]}${ym.slice(0, 4) !== mesActual().slice(0, 4) ? ' ' + ym.slice(0, 4) : ''}`;
 
@@ -15,15 +14,15 @@ const FilaPlan = ({ p, detalle, accion }: { p: Plan; detalle: string; accion?: R
     onPress={() => { tap(); router.push({ pathname: '/nuevo', params: { id: p.ultima.id, fecha: p.ultima.fecha } }); }}
     style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border }}
   >
-    <Avatar categoria={p.ultima.categoria} size={36} />
+    <Avatar categoria={p.ultima.categoria} metodo={p.ultima.metodo} tipo={p.ultima.tipo} size={36} />
     <View style={{ flex: 1, marginLeft: 10 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={s.titulo} numberOfLines={1}>{p.ultima.concepto}</Text>
         <Text style={{ color: c.text, fontWeight: '700' }}>{money(p.cuota, p.moneda)}</Text>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 8 }}>
-        <View style={{ flex: 1 }}><Barra valor={(p.pagadas / p.totales) * 100} color={p.restantes === 0 ? c.ingreso : catInfo(p.ultima.categoria).color} alto={6} /></View>
-        <Text style={{ color: c.muted, fontSize: 12 }}>{p.pagadas}/{p.totales}</Text>
+        <View style={{ flex: 1 }}><Barra valor={(p.pagadas / p.totales) * 100} color={p.restantes === 0 ? c.ingreso : catInfo(p.ultima.categoria).color} alto={10} /></View>
+        <Text style={{ color: c.text, fontSize: 12, fontWeight: '700' }}>{p.pagadas}/{p.totales}</Text>
       </View>
       <Text style={[s.sub, { marginTop: 4 }]}>{detalle}</Text>
     </View>
@@ -57,37 +56,26 @@ export default function Cuotas() {
     guardar(...lista.map((p) => siguienteCuota(p, mes)));
   };
 
+  const { escritorio } = useLayout();
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <Encabezado titulo="Cuotas" sub="Lo que pagás en cuotas y cuánto te falta" atras={escritorio ? undefined : '/mas'} />
       <MesSelector />
       <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado() }} refreshControl={<RefreshControl refreshing={sincronizando} onRefresh={sincronizar} tintColor={c.text} />}>
         <Columnas izq={<>
-        <Card>
-          <Text style={s.h}>En {nombreMes(mes)} pagás de cuotas</Text>
-          <Text style={s.big}>{$(pagasEsteMes)}</Text>
-          {totalPlaneadas > 0 && <Text style={[s.sub, { color: c.transferencia }]}>+ {$(totalPlaneadas)} en cuotas planificadas</Text>}
-          <View style={{ flexDirection: 'row', marginTop: 12, gap: 8 }}>
-            {[
-              { e: '⏳', t: 'Te falta pagar', v: $(deuda), col: c.gasto },
-              { e: '💳', t: 'Compras activas', v: String(r.activas.length + r.terminan.length), col: c.text },
-              { e: 'check', t: 'Terminás este mes', v: String(r.terminan.length), col: c.ingreso },
-            ].map((x) => (
-              <View key={x.t} style={{ flex: 1, backgroundColor: c.card2, borderRadius: 14, padding: 10 }}>
-                <Icono nombre={iconoDe(x.e)} color={x.col === c.text ? c.muted : x.col} size={18} />
-                <Text style={{ color: c.muted, fontSize: 11, marginTop: 4 }}>{x.t}</Text>
-                <Text style={{ color: x.col, fontWeight: '800', fontSize: 14 }} numberOfLines={1} adjustsFontSizeToFit>{x.v}</Text>
-              </View>
-            ))}
+        <Hero etiqueta={`En ${nombreMes(mes)} pagás de cuotas`} valor={$(pagasEsteMes)} nota={totalPlaneadas > 0 ? `+ ${$(totalPlaneadas)} en cuotas planificadas` : undefined}>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <DatoHero etiqueta="Te falta pagar" valor={$(deuda)} color={c.gasto} />
+            <DatoHero etiqueta="Activas" valor={String(r.activas.length + r.terminan.length)} />
+            <DatoHero etiqueta="Terminan" valor={String(r.terminan.length)} color={c.ingreso} derecha />
           </View>
-        </Card>
-        <Tip id="cuotas" emoji="💳">
-          Las cuotas salen de las columnas “Cuotas cumplidas” y “Cuotas totales” de tu hoja. “Te falta pagar” es lo que queda de cada compra después de la cuota de este mes.
-        </Tip>
+        </Hero>
+        <Tip id="cuotas" emoji="💳">“Te falta pagar” es lo que queda de cada compra después de la cuota de este mes.</Tip>
 
         {pendientes.length > 0 && (
           <Card style={{ borderColor: c.aviso }}>
             <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-              <View style={{ flex: 1 }}><Titulo t="Te faltan cargar" sub={`Cuotas que corresponden a ${nombreMes(mes)} y todavía no están en la hoja`} /></View>
+              <View style={{ flex: 1 }}><Titulo t="Te faltan cargar" sub={`Cuotas de ${nombreMes(mes)} sin cargar`} /></View>
               {pendientes.length > 1 && (
                 <Pressable onPress={() => cargar(pendientes)} hitSlop={8}><Text style={{ color: c.accent, fontWeight: '700' }}>Cargar todas</Text></Pressable>
               )}
@@ -98,7 +86,7 @@ export default function Cuotas() {
                 p={p}
                 detalle={`Cuota ${p.porCargar} de ${p.totales}`}
                 accion={
-                  <Pressable onPress={() => cargar([p])} style={{ backgroundColor: c.accent, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginLeft: 10 }}>
+                  <Pressable onPress={() => cargar([p])} style={{ backgroundColor: c.accent, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, marginLeft: 10 }}>
                     <Text style={{ color: c.sobre, fontWeight: '700' }}>Cargar</Text>
                   </Pressable>
                 }
@@ -112,7 +100,7 @@ export default function Cuotas() {
             <Titulo t={`Planificadas para ${nombreMes(mes)}`} sub="Cuotas que esperás pagar. Cuando se cumplen pasan a tus cuotas pagadas." />
             {planeadas.map((p) => (
               <Pressable key={p.id} onPress={() => { tap(); router.push({ pathname: '/nuevo', params: { planId: p.id } }); }} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border }}>
-                <Avatar categoria={p.categoria} size={36} />
+                <Avatar categoria={p.categoria} metodo={p.metodo} tipo="Egreso" size={36} />
                 <View style={{ flex: 1, marginLeft: 10 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                     <Text style={s.titulo} numberOfLines={1}>{p.concepto}</Text>
@@ -120,7 +108,7 @@ export default function Cuotas() {
                   </View>
                   <Text style={[s.sub, { marginTop: 4 }]}>{p.cuotasCumplidas ? `Cuota ${p.cuotasCumplidas} de ${p.cuotasTotales}` : `${p.cuotasTotales} cuotas`} · {fechaCorta(p.fecha)} · Pendiente</Text>
                 </View>
-                <Pressable onPress={() => { tap(true); cumplirPlanificado(p.id); }} style={{ backgroundColor: c.accent, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginLeft: 10 }}>
+                <Pressable onPress={() => { tap(true); cumplirPlanificado(p.id); }} style={{ backgroundColor: c.accent, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, marginLeft: 10 }}>
                   <Text style={{ color: c.sobre, fontWeight: '700' }}>Se cumplió</Text>
                 </Pressable>
               </Pressable>

@@ -3,31 +3,37 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { avisar } from '../src/alerta';
 import { proyectar } from '../src/proyeccion';
-import { type Cuenta, emojiCuenta, TIPOS_CUENTA } from '../src/proveedores';
+import { type Cuenta, TIPOS_CUENTA } from '../src/proveedores';
 import { saldosAl, saldosPorCuenta, useAgenda, useConversor, useFinanzas } from '../src/store';
-import { c } from '../src/theme';
-import { centrado, MAX_FORM, Pastilla, s, tap, Tip } from '../src/ui';
+import { c, suave } from '../src/theme';
+import { BarraAccion, Boton, centrado, ChipAccion, DatoHero, Encabezado, GrupoLista, Hero, LogoApp, MAX_FORM, PantallaTeclado, Pastilla, s, tap, Tip } from '../src/ui';
 import { MONEDAS, type Moneda } from '../src/types';
 import { hoyYmd, mesActual, money, parseMonto } from '../src/util';
-import { Icono, iconoCuenta, iconoDe } from '../src/iconos';
+import { Icono, iconoCuenta } from '../src/iconos';
 
-const FilaCuenta = ({ x, actual, real, onChange }: { x: Cuenta; actual: number; real: string; onChange: (t: string) => void }) => {
+const FilaCuenta = ({ x, actual, real, onChange, ultimo }: { x: Cuenta; actual: number; real: string; onChange: (t: string) => void; ultimo: boolean }) => {
   const n = parseMonto(real);
   const dif = n !== null && real.trim() ? n - actual : null;
   return (
-    <View style={{ paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
+    <View style={{ paddingVertical: 14, paddingHorizontal: 14, borderBottomWidth: ultimo ? 0 : 1, borderBottomColor: c.border }}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.card2, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-          <Icono nombre={iconoCuenta(x)} color={c.text} size={20} />
+        <View style={{ marginRight: 12 }}>
+          {x.tipo === 'cash' ? (
+            <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: suave(c.ingreso, '26'), alignItems: 'center', justifyContent: 'center' }}><Icono nombre={iconoCuenta(x)} color={c.ingreso} size={21} /></View>
+          ) : <LogoApp nombre={x.nombre} size={42} />}
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={s.titulo}>{x.nombre}</Text>
-          <Text style={s.sub}>{TIPOS_CUENTA.find((t) => t.t === x.tipo)?.label.replace(/^\S+\s/, '')} · Yuro calcula {money(actual, x.moneda)}</Text>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.titulo} numberOfLines={1}>{x.nombre}</Text>
+          <Text style={s.sub} numberOfLines={1}>{TIPOS_CUENTA.find((t) => t.t === x.tipo)?.label.replace(/^\S+\s/, '')}</Text>
+        </View>
+        <View style={{ alignItems: 'flex-end' }}>
+          <Text style={{ color: actual < 0 ? c.gasto : c.text, fontWeight: '700', fontSize: 15 }}>{money(actual, x.moneda)}</Text>
+          <Text style={{ color: c.muted, fontSize: 12, marginTop: 2 }}>según Yuro</Text>
         </View>
       </View>
       <TextInput
-        style={{ backgroundColor: c.card2, color: c.text, borderRadius: 10, padding: 10, fontSize: 16, marginTop: 10 }}
-        placeholder={`Cuánto tenés realmente en ${x.moneda}`}
+        style={{ backgroundColor: c.card2, color: c.text, borderRadius: 14, padding: 12, fontSize: 16, marginTop: 12 }}
+        placeholder={`¿Cuánto tenés de verdad? (${x.moneda})`}
         placeholderTextColor={c.muted}
         keyboardType="decimal-pad"
         value={real}
@@ -35,24 +41,18 @@ const FilaCuenta = ({ x, actual, real, onChange }: { x: Cuenta; actual: number; 
       />
       {dif !== null && Math.abs(dif) >= 0.01 && (
         <View style={{ marginTop: 8 }}>
-          <Pastilla texto={`${dif > 0 ? 'Te sobran' : 'Te faltan'} ${money(Math.abs(dif), x.moneda)} respecto a lo que calcula Yuro`} positivo={dif > 0} />
+          <Pastilla texto={`${dif > 0 ? 'Te sobran' : 'Te faltan'} ${money(Math.abs(dif), x.moneda)}`} positivo={dif > 0} />
         </View>
       )}
     </View>
   );
 };
 
-type DatosBloque = { titulo: string; emoji: string; lista: Cuenta[]; total: string; vacio: React.ReactNode; actual: (x: Cuenta) => number; reales: Record<string, string>; onChange: (id: string, t: string) => void };
-const Bloque = ({ titulo, emoji, lista, total, vacio, actual, reales, onChange }: DatosBloque) => (
-  <View style={{ marginBottom: 16 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginHorizontal: 4, marginBottom: 8 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Icono nombre={iconoDe(emoji)} color={c.muted} size={18} /><Text style={s.h}>{titulo}</Text></View>
-      {lista.length > 0 && <Text style={{ color: c.text, fontWeight: '700' }}>{total}</Text>}
-    </View>
-    <View style={{ backgroundColor: c.card, borderRadius: 16, overflow: 'hidden' }}>
-      {lista.length === 0 ? vacio : lista.map((x) => <FilaCuenta key={x.id} x={x} actual={actual(x)} real={reales[x.id] ?? ''} onChange={(t) => onChange(x.id, t)} />)}
-    </View>
-  </View>
+type DatosBloque = { titulo: string; lista: Cuenta[]; total: string; vacio: React.ReactNode; actual: (x: Cuenta) => number; reales: Record<string, string>; onChange: (id: string, t: string) => void };
+const Bloque = ({ titulo, lista, total, vacio, actual, reales, onChange }: DatosBloque) => (
+  <GrupoLista titulo={titulo} total={lista.length ? total : undefined}>
+    {lista.length === 0 ? vacio : lista.map((x, i) => <FilaCuenta key={x.id} x={x} actual={actual(x)} real={reales[x.id] ?? ''} onChange={(t) => onChange(x.id, t)} ultimo={i === lista.length - 1} />)}
+  </GrupoLista>
 );
 
 // "Cuánto tengo": efectivo por un lado, cuentas digitales por el otro. Escribís lo que realmente tenés y Yuro ajusta el saldo
@@ -124,39 +124,48 @@ export default function EfectivoDigital() {
   const crearEfectivo = async () => { tap(true); await guardarCuenta({ nombre: 'Efectivo', proveedorId: 'efectivo', tipo: 'cash', moneda: 'ARS', saldoInicial: 0 }); };
 
   return (
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
-      <Tip id="efectivo-digital" emoji="💵">
-        Escribí cuánta plata tenés de verdad en cada lugar: el billete en la billetera y lo que dice cada app. Yuro compara con lo que calcula y ajusta la diferencia, sin tocar tus movimientos.
-      </Tip>
+    <PantallaTeclado>
+    <Encabezado titulo="Efectivo y digital" sub="Cuánto tenés de verdad en cada lugar" atras ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
+      <Hero etiqueta="Tenés en total" valor={money(total(efectivo) + total(digital), vista)}>
+        <View style={{ flexDirection: 'row' }}>
+          <DatoHero etiqueta="Efectivo" valor={money(total(efectivo), vista)} color={c.ingreso} />
+          <DatoHero etiqueta="Digital" valor={money(total(digital), vista)} color={c.transferencia} derecha />
+        </View>
+      </Hero>
+      <Tip id="efectivo-digital" emoji="💵">Escribí lo que dice tu billetera o cada app. Yuro ajusta la diferencia sin tocar tus movimientos.</Tip>
 
       {desfases.length > 0 && (
-        <View style={{ backgroundColor: c.aviso + '1a', borderColor: c.aviso + '66', borderWidth: 1, borderRadius: 14, padding: 14, marginBottom: 16 }}>
+        <View style={{ backgroundColor: suave(c.aviso, '1a'), borderColor: suave(c.aviso, '66'), borderWidth: 1, borderRadius: 20, padding: 16, marginBottom: 16 }}>
           <Text style={{ color: c.text, fontWeight: '700' }}>“Mis monedas” no coincide con tus cuentas</Text>
           {desfases.map((d) => (
             <Text key={d.mon} style={[s.sub, { marginTop: 4 }]}>{d.mon}: tus cuentas suman {money(d.enCuentas, d.mon as Moneda)} y el inicio dice {money(d.inicio, d.mon as Moneda)}.</Text>
           ))}
-          <Pressable onPress={alinear} style={{ backgroundColor: c.aviso, borderRadius: 10, padding: 12, alignItems: 'center', marginTop: 10 }}>
-            <Text style={{ color: '#1a1200', fontWeight: '800' }}>Alinear con mis cuentas</Text>
-          </Pressable>
-          <Text style={[s.sub, { marginTop: 8 }]}>Ajusta el saldo inicial de cada moneda por la diferencia. Los movimientos no se tocan.</Text>
+          <View style={{ flexDirection: 'row', marginTop: 12 }}>
+            <ChipAccion t="Alinear con mis cuentas" color={c.aviso} fuerte onPress={alinear} />
+          </View>
+          <Text style={[s.sub, { marginTop: 8 }]}>Ajusta el saldo inicial de cada moneda. Los movimientos no se tocan.</Text>
         </View>
       )}
 
-      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
-        <View style={{ flex: 1, backgroundColor: c.card, borderRadius: 16, padding: 14 }}>
-          <Text style={s.sub}>Efectivo</Text>
-          <Text style={{ color: c.text, fontSize: 20, fontWeight: '700', marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>{money(total(efectivo), vista)}</Text>
-        </View>
-        <View style={{ flex: 1, backgroundColor: c.card, borderRadius: 16, padding: 14 }}>
-          <Text style={s.sub}>Digital</Text>
-          <Text style={{ color: c.text, fontSize: 20, fontWeight: '700', marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>{money(total(digital), vista)}</Text>
-        </View>
-      </View>
+      <Bloque
+        titulo="Efectivo" lista={efectivo} total={money(total(efectivo), vista)} actual={actual} reales={reales} onChange={cambiar}
+        vacio={
+          <Pressable onPress={crearEfectivo} style={{ padding: 16 }}>
+            <Text style={s.sub}>Todavía no tenés una cuenta de efectivo.</Text>
+            <Text style={{ color: c.accent, fontWeight: '700', marginTop: 6 }}>＋ Crear cuenta “Efectivo”</Text>
+          </Pressable>
+        }
+      />
+      <Bloque
+        titulo="Digital" lista={digital} total={money(total(digital), vista)} actual={actual} reales={reales} onChange={cambiar}
+        vacio={<Text style={[s.sub, { padding: 16 }]}>Todavía no tenés cuentas digitales. Creá una desde “Mis cuentas”.</Text>}
+      />
 
       {pendientes.length > 0 && (
         <View style={{ marginBottom: 16 }}>
-          <Text style={[s.h, { marginLeft: 4, marginBottom: 8 }]}>Cómo quedarían después de lo pendiente ({pendientes.length})</Text>
-          <View style={{ backgroundColor: c.card, borderRadius: 16, overflow: 'hidden' }}>
+          <Text style={[s.h, { marginLeft: 4, marginBottom: 8 }]}>Después de lo pendiente ({pendientes.length})</Text>
+          <View style={{ backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border, overflow: 'hidden' }}>
             {activas.filter((x) => proy.porCuenta.has(x.id)).map((x) => {
               const delta = proy.porCuenta.get(x.id)?.[x.moneda] ?? 0;
               const queda = actual(x) + delta;
@@ -181,24 +190,11 @@ export default function EfectivoDigital() {
         </View>
       )}
 
-      <Bloque
-        titulo="Efectivo" emoji="💵" lista={efectivo} total={money(total(efectivo), vista)} actual={actual} reales={reales} onChange={cambiar}
-        vacio={
-          <Pressable onPress={crearEfectivo} style={{ padding: 16 }}>
-            <Text style={s.sub}>Todavía no tenés una cuenta de efectivo.</Text>
-            <Text style={{ color: c.accent, fontWeight: '700', marginTop: 6 }}>＋ Crear cuenta “Efectivo”</Text>
-          </Pressable>
-        }
-      />
-      <Bloque
-        titulo="Digital (bancos y billeteras)" emoji="📱" lista={digital} total={money(total(digital), vista)} actual={actual} reales={reales} onChange={cambiar}
-        vacio={<Text style={[s.sub, { padding: 16 }]}>Todavía no tenés cuentas digitales. Creá una desde “Mis cuentas” (Mercado Pago, un banco…).</Text>}
-      />
-
-      <Pressable onPress={guardar} disabled={!cambios.length || guardando} style={{ backgroundColor: cambios.length ? c.accent : c.border, borderRadius: 12, padding: 15, alignItems: 'center' }}>
-        <Text style={{ color: cambios.length ? c.sobre : c.muted, fontWeight: '800' }}>{guardando ? 'Guardando…' : cambios.length ? `Guardar ${cambios.length} ${cambios.length === 1 ? 'cambio' : 'cambios'}` : 'Escribí un monto para ajustar'}</Text>
-      </Pressable>
-      <Text style={[s.sub, { marginTop: 12 }]}>Los movimientos sin cuenta asignada no entran en estas cuentas. Una cuenta en dólares se muestra en su moneda.</Text>
+      <Text style={[s.sub, { marginTop: 4, paddingHorizontal: 4 }]}>Los movimientos sin cuenta asignada no entran acá. Una cuenta en dólares se muestra en su moneda.</Text>
     </ScrollView>
+    <BarraAccion>
+      <Boton titulo={guardando ? 'Guardando…' : cambios.length ? `Guardar ${cambios.length} ${cambios.length === 1 ? 'cambio' : 'cambios'}` : 'Escribí un monto para ajustar'} icono={cambios.length ? 'check' : undefined} onPress={guardar} deshabilitado={!cambios.length || guardando} />
+    </BarraAccion>
+    </PantallaTeclado>
   );
 }

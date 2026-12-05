@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import { AppState, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { avisar, confirmar, mensajeError } from '../../src/alerta';
-import { abrirAjustes, tieneAcceso } from '../../modules/yuro-notificaciones';
-import { borrarLog, type EntradaLog, hayServicio, leerLog, procesarNotificaciones } from '../../src/notificaciones';
+import { pedirSinAhorroBateria, sinAhorroBateria, tieneAcceso } from '../../modules/yuro-notificaciones';
+import { Icono } from '../../src/iconos';
+import { APPS_AVISOS } from '../../src/notifParser';
+import { borrarLog, type EntradaLog, estadoServicio, hayServicio, leerApagadas, leerLog, pedirPermisoAvisos, permisoAvisos, procesarNotificaciones, servicioConectado } from '../../src/notificaciones';
 import { conectarMp, desconectarMp, type EstadoMp, estadoMp, reiniciarMp, sincronizarMp } from '../../src/mp';
 import { entrarConGoogle, salir, useSesion } from '../../src/auth';
 import BloqueoAjustes from '../../src/BloqueoAjustes';
 import { exportarExcel, exportarRespaldo } from '../../src/exportar';
 import { nube } from '../../src/nube';
 import { type FuenteUsd, useFinanzas } from '../../src/store';
-import { c } from '../../src/theme';
+import { c, suave } from '../../src/theme';
 import { mesAnterior, rangoMes, validarRango } from '../../src/rangosMp';
-import { Card, centrado, Chip, EstadoSync, MAX_FORM, MenuGrupo, MenuItem, s, SelectorFecha, SelectorMoneda, tap, Titulo } from '../../src/ui';
+import { Card, centrado, Chip, Encabezado, LogoApp, EstadoSync, MAX_FORM, MenuGrupo, MenuItem, s, SelectorFecha, SelectorMoneda, tap, Titulo, useLayout } from '../../src/ui';
 import { fechaCorta, hoyYmd, mesActual, money, parseMonto } from '../../src/util';
 
 const FUENTES: { f: FuenteUsd; label: string }[] = [
@@ -34,7 +37,7 @@ const Cotizacion = ({ m }: { m: 'USD' | 'USDT' }) => {
       <Text style={{ color: c.text, fontWeight: '700', width: 56 }}>1 {m}</Text>
       <Text style={{ color: c.muted, marginRight: 8 }}>=</Text>
       <TextInput
-        style={{ flex: 1, backgroundColor: c.card2, color: c.text, borderRadius: 10, padding: 10 }}
+        style={{ flex: 1, backgroundColor: c.card2, color: c.text, borderRadius: 12, padding: 10 }}
         placeholder={valor ? money(valor) : 'Sin cotización'}
         placeholderTextColor={valor ? c.text : c.muted}
         keyboardType="decimal-pad"
@@ -81,17 +84,25 @@ const Cuenta = () => {
   };
   const ocupado = trabajando || sincronizando;
   const otraCuenta = !!sesion && !!nubeUid && sesion.user.id !== nubeUid;
-  const boton = { padding: 14, borderRadius: 14, alignItems: 'center', marginTop: 8 } as const;
+  const boton = { padding: 14, borderRadius: 18, alignItems: 'center', marginTop: 8 } as const;
   return (
     <Card>
-      <Titulo t="Cuenta" sub={sesion ? undefined : 'Entrá con Google para guardar tus datos en la nube y usarlos en varios dispositivos.'} />
       {sesion ? (
         <>
-          <Text style={{ color: c.text, marginBottom: 4 }}>{sesion.user.user_metadata?.full_name ?? sesion.user.email}{'\n'}<Text style={{ color: c.muted }}>{sesion.user.email}</Text></Text>
+          {/* Perfil: inicial en círculo, nombre y correo */}
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: suave(c.accent, '33'), alignItems: 'center', justifyContent: 'center', marginRight: 14 }}>
+              <Text style={{ color: c.accent, fontSize: 22, fontWeight: '800' }}>{(sesion.user.user_metadata?.full_name ?? sesion.user.email ?? '?').trim().charAt(0).toUpperCase()}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: c.text, fontSize: 18, fontWeight: '700' }} numberOfLines={1}>{sesion.user.user_metadata?.full_name ?? sesion.user.email}</Text>
+              <Text style={s.sub} numberOfLines={1}>{sesion.user.email}</Text>
+            </View>
+          </View>
           {otraCuenta ? (
             <Text style={{ color: c.aviso, marginVertical: 8 }}>Este teléfono está atado a otra cuenta. Cerrá sesión y entrá con esa para no mezclar datos.</Text>
           ) : nubeUid ? (
-            <Text style={{ color: c.ingreso, marginVertical: 8 }}>Tus datos se guardan en la nube.</Text>
+            <Text style={{ color: c.ingreso, marginVertical: 10 }}>✓ Tus datos se guardan en la nube</Text>
           ) : (
             <>
               <Text style={{ color: c.muted, marginVertical: 8, lineHeight: 19 }}>
@@ -107,9 +118,12 @@ const Cuenta = () => {
           </Pressable>
         </>
       ) : (
+        <>
+        <Titulo t="Cuenta" sub="Entrá con Google para guardar tus datos en la nube." />
         <Pressable onPress={() => correr(entrarConGoogle)} disabled={sesion === undefined || ocupado} style={[boton, { backgroundColor: c.accent }]}>
           <Text style={{ color: c.sobre, fontWeight: '700' }}>Continuar con Google</Text>
         </Pressable>
+        </>
       )}
       {!!error && <Text style={{ color: c.gasto, marginTop: 10 }}>{error}</Text>}
     </Card>
@@ -167,7 +181,7 @@ const MercadoPago = () => {
     if (error) return setMsg({ texto: error, ok: false });
     correr(() => traer(r.desde, r.hasta));
   };
-  const boton = { padding: 14, borderRadius: 14, alignItems: 'center', marginTop: 8 } as const;
+  const boton = { padding: 14, borderRadius: 18, alignItems: 'center', marginTop: 8 } as const;
   return (
     <Card>
       <Titulo t="Mercado Pago" sub="Trae los movimientos de tu cuenta de Mercado Pago (solo lectura: la app nunca mueve plata). Los que ya cargaste a mano no se duplican." />
@@ -184,7 +198,7 @@ const MercadoPago = () => {
             <Chip label="Elegir rango" on={!!rango} onPress={() => { tap(); setRango(rango ? null : { desde: `${mesActual()}-01`, hasta: hoyYmd() }); }} />
           </View>
           {!!rango && (
-            <View style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, marginTop: 6 }}>
+            <View style={{ backgroundColor: c.card2, borderRadius: 14, padding: 12, marginTop: 6 }}>
               <SelectorFecha etiqueta="Desde" valor={rango.desde} onChange={(f) => setRango({ ...rango, desde: f })} />
               <SelectorFecha etiqueta="Hasta" valor={rango.hasta} onChange={(f) => setRango({ ...rango, hasta: f })} />
               <Pressable onPress={() => pedirRango(rango)} disabled={trabajando} style={[boton, { backgroundColor: c.accent, opacity: trabajando ? 0.6 : 1 }]}>
@@ -211,9 +225,26 @@ const MercadoPago = () => {
 const Notificaciones = () => {
   const [acceso, setAcceso] = useState(tieneAcceso());
   const [log, setLog] = useState<EntradaLog[]>([]);
+  const [ignorados, setIgnorados] = useState<number[]>([]); // "Ignorar" en un aviso que no se entendió: se oculta de la lista
   const [msg, setMsg] = useState<string | null>(null);
   const [trabajando, setTrabajando] = useState(false);
-  const refrescar = async () => { setAcceso(tieneAcceso()); setLog(await leerLog()); };
+  const [apagadas, setApagadas] = useState<string[]>([]);
+  const [puedeAvisar, setPuedeAvisar] = useState(permisoAvisos()); // notificaciones propias de Yuro ("¿de qué cuenta vino?")
+  const [segundoPlano, setSegundoPlano] = useState(sinAhorroBateria());
+  const refrescar = async () => { setAcceso(tieneAcceso()); setPuedeAvisar(permisoAvisos()); setSegundoPlano(sinAhorroBateria()); setLog(await leerLog()); setApagadas(await leerApagadas()); };
+  const permitirAvisos = async () => {
+    tap(true);
+    if (await pedirPermisoAvisos()) return setPuedeAvisar(true);
+    Linking.openSettings().catch(() => avisar('Abrí los ajustes de Android › Apps › Yuro › Notificaciones.')); // ya lo rechazaste antes: Android no vuelve a preguntar
+  };
+  const delMes = useFinanzas((st) => (st.porAnio[mesActual().slice(0, 4)] ?? []).filter((m) => m.origen === 'notificacion' && m.fecha.startsWith(mesActual())).length);
+  const propias = useFinanzas((st) => st.proveedoresPropios).filter((p) => p.leerAvisos); // se filtra afuera del selector: adentro crearía un arreglo nuevo en cada render (bucle)
+  const apps = [...APPS_AVISOS, ...propias].filter((a) => !apagadas.includes(a.nombre)); // las de siempre y las que sumaste vos
+  const ultimo = log[0]?.t;
+  const hace = (t: number) => {
+    const min = Math.max(0, Math.round((Date.now() - t) / 60000));
+    return min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} días`;
+  };
   useEffect(() => {
     refrescar();
     // Al volver de la pantalla de permisos del sistema, se actualiza solo
@@ -224,11 +255,20 @@ const Notificaciones = () => {
     tap(true);
     setTrabajando(true);
     try {
+      const antes = estadoServicio(); // se mira antes de leer: procesar puede pedir reconectar
       const r = await procesarNotificaciones();
+      // Sin nada nuevo, el diagnóstico dice dónde se cortó: servicio sin conectar, sin avisos, o avisos de apps fuera de la lista
+      const sinNada = !antes
+        ? 'El teléfono no le pasó ninguna notificación nueva a Yuro. Si ya te llegó una de Naranja X, Mercado Pago, etc., Android puede haber frenado el servicio: desactivá y volvé a activar el acceso a notificaciones de Yuro, y en Batería poné Yuro sin restricciones.'
+        : !servicioConectado(antes)
+          ? 'Android tenía el servicio de Yuro desconectado: ya le pedí que lo vuelva a conectar. Los avisos que lleguen desde ahora se van a leer. Si sigue igual, sacá a Yuro de la hibernación de apps y ponela sin restricciones en Batería.'
+          : !antes.vistas
+            ? `El servicio está conectado (${hace(antes.conectado)}) pero Android no le pasó ninguna notificación todavía. Si ya te llegó una, sacá a Yuro de la hibernación de apps y ponela sin restricciones en Batería.`
+            : `El servicio está conectado y vio ${antes.vistas} notificaciones (la última de ${antes.vistaPaquete}, ${hace(antes.vista)}), pero ninguna de las apps de la lista.`;
       setMsg(!tieneAcceso()
         ? 'Android no le dio acceso a las notificaciones a Yuro: activalo de nuevo.'
         : !r.leidas
-          ? 'El teléfono no le pasó ninguna notificación nueva a Yuro. Si ya te llegó una de Naranja X, Mercado Pago, etc., Android puede haber frenado el servicio: desactivá y volvé a activar el acceso a notificaciones de Yuro, y en Batería poné Yuro sin restricciones.'
+          ? sinNada
           : `Se leyeron ${r.leidas}: ${r.guardados} movimientos nuevos${r.yaCargadas ? ` · ${r.yaCargadas} ya estaban cargados` : ''}${r.sinReconocer ? ` · ${r.sinReconocer} que no se entendieron` : ''}.`);
     } catch (e) { setMsg(mensajeError(e)); }
     await refrescar();
@@ -236,34 +276,113 @@ const Notificaciones = () => {
   };
   return (
     <Card>
-      <Titulo t="Notificaciones del celular" sub="La app lee las notificaciones de tu banco y billeteras (Mercado Pago, Ualá, Brubank, Naranja X, Galicia…) y carga el gasto o ingreso con su hora. Solo se miran esas apps; todo se procesa en este teléfono." />
-      {acceso ? (
-        <>
-          <Text style={{ color: c.ingreso, marginBottom: 4 }}>✓ Acceso activado. Las notificaciones se cargan al abrir la app.</Text>
-          <Pressable onPress={leerAhora} disabled={trabajando} style={{ backgroundColor: c.accent, padding: 14, borderRadius: 14, alignItems: 'center', marginTop: 8, opacity: trabajando ? 0.6 : 1 }}>
-            <Text style={{ color: c.sobre, fontWeight: '700' }}>{trabajando ? 'Leyendo…' : '↻ Leer ahora'}</Text>
+      <Titulo t="Lectura automática de avisos" sub="Yuro lee los avisos de tu banco y billeteras y anota el gasto o ingreso con su hora. Todo se procesa en este teléfono." />
+      {/* Estado: activa o no, último aviso leído y cuántos se anotaron este mes */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 18, borderWidth: 1, borderColor: acceso ? suave(c.ingreso, '66') : c.border, backgroundColor: acceso ? suave(c.ingreso, '14') : c.card2 }}>
+        <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: acceso ? c.ingreso : c.muted, marginRight: 12 }} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: c.text, fontWeight: '700', fontSize: 16 }}>{acceso ? 'Activa' : 'Desactivada'}</Text>
+          <Text style={s.sub}>{acceso ? [ultimo ? `Último aviso leído ${hace(ultimo)}` : 'Todavía no leyó ningún aviso', `${delMes} este mes`].join(' · ') : 'Tus gastos no se anotan solos'}</Text>
+        </View>
+        {!acceso && (
+          <Pressable onPress={() => { tap(true); router.push('/avisos'); }} accessibilityRole="button" style={{ backgroundColor: c.accent, paddingHorizontal: 14, minHeight: 40, borderRadius: 14, justifyContent: 'center' }}>
+            <Text style={{ color: c.sobre, fontWeight: '700' }}>Activar</Text>
           </Pressable>
-        </>
-      ) : (
+        )}
+      </View>
+      {acceso && (
         <>
-          <Text style={{ color: c.muted, lineHeight: 19, marginBottom: 4 }}>Android pide que lo actives vos: en la pantalla que se abre, elegí "Yuro" y activá el acceso.</Text>
-          <Pressable onPress={() => { tap(true); abrirAjustes(); }} style={{ backgroundColor: c.accent, padding: 14, borderRadius: 14, alignItems: 'center', marginTop: 8 }}>
-            <Text style={{ color: c.sobre, fontWeight: '700' }}>Dar acceso a las notificaciones</Text>
+          {/* Algunas marcas frenan las apps en segundo plano para ahorrar batería y el servicio deja de recibir avisos (se oculta cuando ya está permitido) */}
+          {!segundoPlano && <View style={{ flexDirection: 'row', padding: 14, borderRadius: 18, borderWidth: 1, borderColor: suave(c.aviso, '66'), marginTop: 10 }}>
+            <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: suave(c.aviso, '26'), alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+              <Icono nombre="bateria" color={c.aviso} size={20} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: c.text, fontWeight: '700' }}>Que no se pierdan avisos</Text>
+              <Text style={[s.sub, { marginTop: 2 }]}>Tu teléfono puede frenar a Yuro para ahorrar batería. Permitile funcionar en segundo plano.</Text>
+              <Pressable onPress={() => { tap(); if (!pedirSinAhorroBateria()) Linking.openSettings().catch(() => avisar('Abrí los ajustes de Android › Apps › Yuro › Batería.')); }} hitSlop={8} accessibilityRole="button" style={{ marginTop: 8 }}>
+                <Text style={{ color: c.accent, fontWeight: '700' }}>Quitar del ahorro de batería ›</Text>
+              </Pressable>
+            </View>
+          </View>}
+          {/* Sin este permiso, Yuro no puede preguntarte al toque de qué cuenta vino la plata que te pasaste */}
+          {!puedeAvisar && (
+            <Pressable onPress={permitirAvisos} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, borderWidth: 1, borderColor: c.border, marginTop: 10 }}>
+              <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: suave(c.accent, '1f'), alignItems: 'center', justifyContent: 'center' }}>
+                <Icono nombre="campana" color={c.accent} size={20} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: c.text, fontWeight: '700' }}>Que Yuro te avise al toque</Text>
+                <Text style={[s.sub, { marginTop: 2 }]}>Te avisa cada gasto o ingreso que detecta y, si te pasás plata entre cuentas, te pregunta de cuál vino.</Text>
+                <Text style={{ color: c.accent, fontWeight: '700', marginTop: 8 }}>Permitir notificaciones ›</Text>
+              </View>
+            </Pressable>
+          )}
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 14 }}>
+            <Text style={[s.h, { flex: 1, marginBottom: 0 }]}>Apps que se leen</Text>
+            <Pressable onPress={() => { tap(); router.push({ pathname: '/avisos', params: { paso: '3' } }); }} hitSlop={8} accessibilityRole="button"><Text style={{ color: c.accent, fontWeight: '600' }}>Editar</Text></Pressable>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
+            {apps.slice(0, 5).map((a) => <LogoApp key={a.nombre} nombre={a.nombre} size={30} />)}
+            <Text style={[s.sub, { marginLeft: 4 }]}>{apps.length} {apps.length === 1 ? 'app' : 'apps'}</Text>
+          </View>
+          <Pressable onPress={leerAhora} disabled={trabajando} style={{ backgroundColor: c.accent, padding: 14, borderRadius: 18, alignItems: 'center', marginTop: 14, opacity: trabajando ? 0.6 : 1 }}>
+            <Text style={{ color: c.sobre, fontWeight: '700' }}>{trabajando ? 'Leyendo…' : '↻ Leer ahora'}</Text>
           </Pressable>
         </>
       )}
       {!!msg && <Text style={{ color: c.text, marginTop: 10 }}>{msg}</Text>}
-      {log.length > 0 && (
-        <View style={{ marginTop: 12 }}>
-          <Text style={s.h}>Últimas leídas</Text>
-          {log.slice(0, 8).map((x, i) => (
-            <Text key={i} style={{ color: x.ok ? c.text : c.muted, fontSize: 12, marginBottom: 4 }} numberOfLines={2}>
-              {x.ok ? '✓' : '?'} {new Date(x.t).toLocaleString()} · {x.app} · {x.ok ? `${x.concepto} ${money(x.valor ?? 0)}` : x.texto}
-            </Text>
-          ))}
-          <Text style={s.sub}>Las marcadas con ? no se entendieron como un movimiento (promociones, avisos…). Si es un pago real, mandame ese texto para que aprenda el formato.</Text>
+      {/* Como el mockup 10: los avisos que no se entendieron, con acciones; y las últimas anotadas */}
+      {log.some((x) => !x.ok && !ignorados.includes(x.t)) && (
+        <View style={{ marginTop: 16 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+            <Text style={[s.h, { flex: 1, marginBottom: 0 }]}>Avisos que no entendimos</Text>
+            <View style={{ minWidth: 24, height: 24, borderRadius: 12, backgroundColor: suave(c.aviso, '26'), alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }}>
+              <Text style={{ color: c.aviso, fontWeight: '700', fontSize: 12 }}>{log.filter((x) => !x.ok && !ignorados.includes(x.t)).length}</Text>
+            </View>
+          </View>
+          <View style={{ backgroundColor: c.card2, borderRadius: 18, borderWidth: 1, borderColor: c.border }}>
+            {log.filter((x) => !x.ok && !ignorados.includes(x.t)).slice(0, 5).map((x, i) => (
+              <View key={x.t} style={{ padding: 14, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <LogoApp nombre={x.app} size={18} />
+                  <Text style={[s.sub, { marginTop: 0 }]}>{x.app} · {hace(x.t)}</Text>
+                </View>
+                <Text style={{ color: c.text, fontSize: 14, lineHeight: 20, marginTop: 6 }} numberOfLines={3}>“{x.texto}”</Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                  {(['Egreso', 'Ingreso'] as const).map((t) => (
+                    <Pressable key={t} onPress={() => { tap(); router.push({ pathname: '/nuevo', params: { tipo: t } }); }} accessibilityRole="button"
+                      style={{ paddingHorizontal: 12, height: 32, borderRadius: 16, backgroundColor: suave(c.accent, '22'), justifyContent: 'center' }}>
+                      <Text style={{ color: c.accent, fontWeight: '600', fontSize: 13 }}>{t === 'Egreso' ? 'Cargar gasto' : 'Cargar ingreso'}</Text>
+                    </Pressable>
+                  ))}
+                  <Pressable onPress={() => { tap(); setIgnorados((a) => [...a, x.t]); }} accessibilityRole="button" style={{ paddingHorizontal: 12, height: 32, borderRadius: 16, backgroundColor: c.card, justifyContent: 'center' }}>
+                    <Text style={{ color: c.text, fontWeight: '600', fontSize: 13 }}>Ignorar</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
+          <Text style={[s.sub, { marginTop: 8 }]}>Suelen ser promociones o avisos sin compra. Si alguno es un pago real, cargalo a mano.</Text>
         </View>
       )}
+      {log.some((x) => x.ok) && (
+        <View style={{ marginTop: 16 }}>
+          <Text style={s.h}>Últimas anotadas</Text>
+          {log.filter((x) => x.ok).slice(0, 6).map((x) => (
+            <View key={x.t} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40 }}>
+              <LogoApp nombre={x.app} size={22} />
+              <Text style={{ color: c.text, flex: 1, fontSize: 14 }} numberOfLines={1}>{x.concepto}</Text>
+              <Text style={{ color: c.muted, fontSize: 12 }}>{hace(x.t)}</Text>
+              <Text style={{ color: c.text, fontWeight: '700', fontSize: 14 }}>{money(x.valor ?? 0)}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 }}>
+        <Icono nombre="candado" color={c.muted} size={14} />
+        <Text style={[s.sub, { marginTop: 0, flex: 1 }]}>El texto de los avisos se procesa en tu teléfono y no se sube.</Text>
+      </View>
     </Card>
   );
 };
@@ -307,36 +426,16 @@ function BorrarTodo() {
 export default function Ajustes() {
   const sesion = useSesion();
   const { nubeUid, url, token, setConfig, sincronizar, sincronizando, versionScript, ultimaSync, monedaVista, setMonedaVista, fuenteUsd, setFuenteUsd, cotizaciones, actualizarCotizaciones, mostrarTips } = useFinanzas();
+  const { escritorio } = useLayout();
   const [u, setU] = useState(url);
   const [t, setT] = useState(token);
-  const input = { backgroundColor: c.card2, color: c.text, borderRadius: 12, padding: 14, marginBottom: 12 } as const;
+  const input = { backgroundColor: c.card2, color: c.text, borderRadius: 14, padding: 14, marginBottom: 12 } as const;
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <Encabezado titulo="Ajustes" sub="Tu cuenta, conexiones y preferencias" atras={escritorio ? undefined : '/mas'} ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 120, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
       <Cuenta />
-      <MenuGrupo titulo="Tu plata">
-        <MenuItem emoji="💵" color={c.ingreso} titulo="Efectivo y digital" sub="Cargá cuánta plata tenés realmente en cada lugar" ruta="/efectivo" />
-        <MenuItem emoji="🏦" color={c.transferencia} titulo="Mis cuentas" sub="Cuánto tenés en cada banco, billetera o efectivo" ruta="/cuentas" />
-        <MenuItem emoji="👛" color={c.reserva} titulo="Saldos iniciales" sub="Con cuánto empezaste el año en cada moneda" ruta="/saldos" />
-        <MenuItem emoji="🗂️" color={c.reserva} titulo="Reservas" sub="Plata apartada para un fin, como el transporte" ruta="/reservas" />
-        <MenuItem emoji="🤝" color={c.deuda} titulo="Deudas" sub="Lo que debés y lo que te deben" ruta="/deudas" />
-        <MenuItem emoji="📈" color={c.ingreso} titulo="Patrimonio" sub="Cómo evoluciona todo lo que tenés" ruta="/patrimonio" />
-        <MenuItem emoji="🩺" color={c.aviso} titulo="Revisar mis datos" sub="Busca y corrige movimientos mal cargados" ruta="/revisar" ultimo />
-      </MenuGrupo>
-      <MenuGrupo titulo="Herramientas">
-        <MenuItem emoji="🏷️" color="#e056fd" titulo="Categorías" sub="Elegí el ícono y el color de cada una, creá nuevas o borrá las que no usás" ruta="/categorias" />
-        <MenuItem emoji="🧮" color={c.accent} titulo="Calculadora" sub="Sumá, restá, multiplicá, dividí y sacá porcentajes; llevá el resultado a un movimiento" ruta="/calculadora" ultimo />
-      </MenuGrupo>
-      <MenuGrupo titulo="Control del gasto">
-        <MenuItem emoji="🎯" color={c.gasto} titulo="Presupuestos" sub="Un tope mensual por categoría, con aviso al acercarte" ruta="/presupuestos" />
-        <MenuItem emoji="🗓️" color={c.aviso} titulo="Planificados" sub="Pagos y cobros que sabés que van a llegar" ruta="/planificados" />
-        <MenuItem emoji="🔁" color={c.aviso} titulo="Recurrentes" sub="Sueldo, alquiler y suscripciones que se cargan solos" ruta="/recurrentes" ultimo />
-      </MenuGrupo>
-      <MenuGrupo titulo="Automatizar">
-        <MenuItem emoji="📥" color={c.transferencia} titulo="Importar extracto" sub="Excel o CSV de tu banco" ruta="/importar" />
-        <MenuItem emoji="🧠" color="#e056fd" titulo="Reglas automáticas" sub="Si el concepto dice “sube”, categoría Transporte" ruta="/reglas" />
-        <MenuItem emoji="✨" color={c.accent} titulo="Asistente de IA" sub="Sugiere categorías para lo que no se clasificó" ruta="/ia" ultimo />
-      </MenuGrupo>
       {hayServicio && <Notificaciones />}
       {!!sesion && <MercadoPago />}
       {!nubeUid && (
@@ -344,7 +443,7 @@ export default function Ajustes() {
         <Titulo t="Google Sheets (opcional)" sub='Sin conectar, la app funciona igual y guarda todo en este teléfono. Para sincronizar con tu hoja, pegá la URL del Web App de Apps Script y el token (ver README). Lo que cargaste antes se sube al conectar.' />
         <TextInput style={input} placeholder="https://script.google.com/macros/s/…/exec" placeholderTextColor={c.muted} autoCapitalize="none" value={u} onChangeText={setU} />
         <TextInput style={input} placeholder="Token" placeholderTextColor={c.muted} autoCapitalize="none" secureTextEntry value={t} onChangeText={setT} />
-        <Pressable onPress={async () => { tap(true); setConfig(u, t); await sincronizar(); }} style={{ backgroundColor: c.accent, padding: 14, borderRadius: 14, alignItems: 'center' }}>
+        <Pressable onPress={async () => { tap(true); setConfig(u, t); await sincronizar(); }} style={{ backgroundColor: c.accent, padding: 14, borderRadius: 18, alignItems: 'center' }}>
           <Text style={{ color: c.sobre, fontWeight: '700' }}>{sincronizando ? 'Sincronizando…' : 'Guardar y sincronizar'}</Text>
         </Pressable>
         <View style={{ marginTop: 12 }}><EstadoSync /></View>
@@ -354,7 +453,7 @@ export default function Ajustes() {
       )}
 
       <Card>
-        <Titulo t="Monedas" sub="Cada movimiento guarda su moneda (columna J de la hoja). Los totales se convierten a la moneda que elijas." />
+        <Titulo t="Monedas" sub="Los totales se convierten a la moneda que elijas." />
         <Text style={[s.h, { marginTop: 4 }]}>Ver totales en</Text>
         <View style={{ alignSelf: 'flex-start', marginBottom: 14 }}><SelectorMoneda valor={monedaVista} onChange={setMonedaVista} /></View>
         <Text style={s.h}>Dólar de referencia para USD</Text>
@@ -364,7 +463,7 @@ export default function Ajustes() {
         <Text style={s.sub}>USDT usa el dólar cripto. Podés escribir tu propia cotización.</Text>
         <Cotizacion m="USD" />
         <Cotizacion m="USDT" />
-        <Pressable onPress={() => { tap(); actualizarCotizaciones(); }} style={{ marginTop: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, alignItems: 'center' }}>
+        <Pressable onPress={() => { tap(); actualizarCotizaciones(); }} style={{ marginTop: 12, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: c.border, alignItems: 'center' }}>
           <Text style={{ color: c.accent, fontWeight: '700' }}>↻ Actualizar desde dolarapi.com</Text>
         </Pressable>
         {cotizaciones.fecha && <Text style={[s.sub, { marginTop: 8 }]}>Actualizada: {new Date(cotizaciones.fecha).toLocaleString()}</Text>}
@@ -372,21 +471,22 @@ export default function Ajustes() {
 
       <BloqueoAjustes />
 
-      <Card>
-        <Titulo t="Exportar y respaldo" sub="Tus datos son tuyos: llevátelos cuando quieras." />
-        <Pressable onPress={async () => { tap(); try { avisar(`Listo: ${await exportarExcel()}.`); } catch (e) { avisar(e instanceof Error ? e.message : 'No se pudo exportar'); } }} style={{ paddingVertical: 10 }}>
-          <Text style={{ color: c.text }}>Exportar a Excel (movimientos, cuentas, deudas…) ›</Text>
-        </Pressable>
-        <Pressable onPress={async () => { tap(); try { avisar(`Respaldo listo: ${await exportarRespaldo()}.`); } catch (e) { avisar(e instanceof Error ? e.message : 'No se pudo exportar'); } }} style={{ paddingVertical: 10 }}>
-          <Text style={{ color: c.text }}>Descargar copia de seguridad (JSON) ›</Text>
-        </Pressable>
-      </Card>
+      <MenuGrupo titulo="Personalizar">
+        <MenuItem emoji="tag" color={c.ia} titulo="Categorías y métodos de pago" sub="Íconos, colores y nuevas" ruta="/categorias" />
+        <MenuItem emoji="chispa" color={c.ia} titulo="Inteligencia artificial" sub="Activarla y elegir con qué clasifica" ruta="/ia" ultimo />
+      </MenuGrupo>
+
+      <MenuGrupo titulo="Tus datos">
+        <MenuItem emoji="📊" color={c.ingreso} titulo="Exportar a Excel" sub="Movimientos, cuentas, deudas…" onPress={async () => { try { avisar(`Listo: ${await exportarExcel()}.`); } catch (e) { avisar(e instanceof Error ? e.message : 'No se pudo exportar'); } }} />
+        <MenuItem emoji="nube" color={c.transferencia} titulo="Copia de seguridad" sub="Un archivo JSON con todo" onPress={async () => { try { avisar(`Respaldo listo: ${await exportarRespaldo()}.`); } catch (e) { avisar(e instanceof Error ? e.message : 'No se pudo exportar'); } }} ultimo />
+      </MenuGrupo>
 
       <BorrarTodo />
 
       <MenuGrupo titulo="Ayuda">
-        <MenuItem emoji="💡" color={c.ahorro} titulo="Volver a mostrar los consejos" sub="Los avisos con explicaciones que fuiste cerrando" onPress={mostrarTips} ultimo />
+        <MenuItem emoji="💡" color={c.ahorro} titulo="Volver a mostrar los consejos" onPress={mostrarTips} ultimo />
       </MenuGrupo>
     </ScrollView>
+    </View>
   );
 }

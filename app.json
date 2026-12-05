@@ -2,6 +2,7 @@
   "expo": {
     "name": "Yuro",
     "slug": "yuro",
+    "icon": "./assets/icon.png",
     "scheme": "yuro",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0b0f14",
@@ -26,13 +27,25 @@
         {
           "faceIDPermission": "Yuro usa tu rostro para desbloquear la app."
         }
-      ]
+      ],
+      "expo-font"
     ],
-    "version": "1.1.0",
+    "version": "1.2.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/d109ad2e-fc75-4640-92a3-58738a142756",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
     "android": {
       "package": "com.yuriperez15.yuro",
-      "versionCode": 8,
+      "versionCode": 11,
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-foreground.png",
+        "backgroundImage": "./assets/adaptive-background.png",
+        "monochromeImage": "./assets/adaptive-monochrome.png",
         "backgroundColor": "#0b0f14"
       }
     },

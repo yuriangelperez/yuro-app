@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calcular, pulsarCalc } from '../src/calc';
+import { calcular, evaluarMonto, operarMonto, pulsarCalc } from '../src/calc';
 
 describe('calcular', () => {
   it('respeta la precedencia', () => {
@@ -43,5 +43,27 @@ describe('pulsarCalc', () => {
   });
   it('no repite coma', () => {
     expect(pulsarCalc('1,5', ',')).toBe('1,5');
+  });
+});
+
+describe('monto con teclado del celu', () => {
+  it('acepta coma o punto como decimal y punto de miles', () => {
+    expect(evaluarMonto('1500,5')).toBe(1500.5);
+    expect(evaluarMonto('1500.5')).toBe(1500.5);
+    expect(evaluarMonto('1.500,50')).toBe(1500.5);
+    expect(evaluarMonto('1.500')).toBe(1500);
+    expect(evaluarMonto('0,1+0,2')).toBe(0.3);
+  });
+  it('suma y resta, con guion o signo menos', () => {
+    expect(evaluarMonto('1500+2300')).toBe(3800);
+    expect(evaluarMonto('1000-250,5')).toBe(749.5);
+    expect(evaluarMonto('1000−250')).toBe(750);
+    expect(evaluarMonto('')).toBe(0);
+  });
+  it('los botones no duplican operaciones y = resuelve con coma', () => {
+    expect(operarMonto('100+', '−')).toBe('100−');
+    expect(operarMonto('', '+')).toBe('');
+    expect(operarMonto('100,5+50', '=')).toBe('150,5');
+    expect(operarMonto('100−500', '=')).toBe('');
   });
 });

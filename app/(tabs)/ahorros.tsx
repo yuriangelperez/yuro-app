@@ -4,7 +4,7 @@ import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 're
 import { convertir, saldosAl, useConversor, useFinanzas } from '../../src/store';
 import { c } from '../../src/theme';
 import type { Moneda } from '../../src/types';
-import { Barra, BarraAccion, Boton, Card, Columnas, Fila, Vacio, MesSelector, SelectorMoneda, Tip, Titulo, centrado, s, tap } from '../../src/ui';
+import { Barra, BarraAccion, Boton, Card, Columnas, Encabezado, Fila, Hero, Vacio, MesSelector, SelectorMoneda, Tip, Titulo, centrado, s, tap, useLayout } from '../../src/ui';
 import { MESES, masReciente, mesActual, money, moneyCorto, parseMonto, pct, sumaMes, yaPaso, hoyYmd } from '../../src/util';
 import { Icono } from '../../src/iconos';
 
@@ -17,7 +17,7 @@ const EditarMeta = ({ onListo }: { onListo: () => void }) => {
   const [nombre, setNombre] = useState(metaAhorro?.nombre ?? '');
   const [monto, setMonto] = useState(metaAhorro ? String(metaAhorro.monto) : '');
   const [moneda, setMoneda] = useState<Moneda>(metaAhorro?.moneda ?? 'USD');
-  const input = { backgroundColor: c.card2, color: c.text, borderRadius: 10, padding: 10, fontSize: 16, marginTop: 8 } as const;
+  const input = { backgroundColor: c.card2, color: c.text, borderRadius: 12, padding: 10, fontSize: 16, marginTop: 8 } as const;
   const guardar = () => {
     const n = parseMonto(monto);
     if (!n || n <= 0) return;
@@ -34,11 +34,11 @@ const EditarMeta = ({ onListo }: { onListo: () => void }) => {
         <SelectorMoneda valor={moneda} onChange={setMoneda} chico />
       </View>
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-        <Pressable onPress={guardar} style={{ flex: 1, backgroundColor: monto ? c.accent : c.border, borderRadius: 10, padding: 12, alignItems: 'center' }}>
+        <Pressable onPress={guardar} style={{ flex: 1, backgroundColor: monto ? c.accent : c.border, borderRadius: 12, padding: 12, alignItems: 'center' }}>
           <Text style={{ color: monto ? c.sobre : c.muted, fontWeight: '700' }}>Guardar meta</Text>
         </Pressable>
         {metaAhorro && (
-          <Pressable onPress={() => { tap(); setMetaAhorro(null); onListo(); }} style={{ borderRadius: 10, padding: 12, alignItems: 'center', borderWidth: 1, borderColor: c.border }}>
+          <Pressable onPress={() => { tap(); setMetaAhorro(null); onListo(); }} style={{ borderRadius: 12, padding: 12, alignItems: 'center', borderWidth: 1, borderColor: c.border }}>
             <Text style={{ color: c.gasto }}>Quitar</Text>
           </Pressable>
         )}
@@ -115,37 +115,34 @@ export default function Ahorros() {
   const faltaMeta = metaAhorro ? Math.max(0, metaAhorro.monto - totalEnMeta) : 0;
   const mesesMeta = ritmoEnMeta > 0 ? Math.ceil(faltaMeta / ritmoEnMeta) : null;
 
+  const { escritorio } = useLayout();
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <Encabezado titulo="Ahorros" sub="Cuánto ahorraste y a qué ritmo" atras={escritorio ? undefined : '/mas'} />
     <MesSelector />
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado() }} refreshControl={<RefreshControl refreshing={sincronizando} onRefresh={sincronizar} tintColor={c.text} />}>
       <Columnas
         izq={<>
-          <Card>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Text style={[s.h, { marginBottom: 0 }]}>{esHoy ? 'Tenés ahorrado' : `Ahorrado a fin de ${MESES[+mes.slice(5) - 1].toLowerCase()}`}</Text>
-              <SelectorMoneda valor={vista} onChange={setMonedaVista} chico />
-            </View>
-            <Text style={[s.big, { color: totalConProg < 0 ? c.gasto : c.ahorro, marginTop: 6 }]}>{$(totalConProg)}</Text>
-            {d.progHasta > 0 && <Text style={[s.sub, { marginTop: 2 }]}>Incluye {$(d.progHasta)} de ahorro programado que todavía no ocurrió.</Text>}
+          <Hero etiqueta={esHoy ? 'Tenés ahorrado' : `Ahorrado a fin de ${MESES[+mes.slice(5) - 1].toLowerCase()}`} valor={$(totalConProg)} color={totalConProg < 0 ? c.gasto : c.ahorro}
+            derecha={<SelectorMoneda valor={vista} onChange={setMonedaVista} chico />} nota={d.progHasta > 0 ? `Incluye ${$(d.progHasta)} programado que todavía no ocurrió` : undefined}>
             {saldos.filter((x) => x.ahorrado !== 0).map((x) => (
-              <View key={x.moneda} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderTopWidth: 1, borderTopColor: c.border }}>
+              <View key={x.moneda} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6 }}>
                 <Text style={{ fontSize: 13, fontWeight: '700', color: c.muted, width: 34 }}>{BANDERA[x.moneda]}</Text>
                 <Text style={{ color: c.text, fontWeight: '700', flex: 1 }}>{money(x.ahorrado, x.moneda)}</Text>
                 {x.moneda !== vista && <Text style={{ color: c.muted, fontSize: 12 }}>≈ {$(conv(x.ahorrado, x.moneda))}</Text>}
               </View>
             ))}
             {d.progHasta > 0 && (
-              <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderTopWidth: 1, borderTopColor: c.border }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6 }}>
                 <View style={{ width: 30 }}><Icono nombre="calendario" color={c.muted} size={18} /></View>
                 <Text style={{ color: c.text, fontWeight: '700', flex: 1 }}>Programado: +{$(d.progHasta)}</Text>
               </View>
             )}
-            {totalConProg === 0 && <Text style={{ color: c.muted, marginTop: 6 }}>Todavía no registraste ahorros. Empezá con el botón de abajo.</Text>}
+            {totalConProg === 0 && <Text style={{ color: c.muted }}>Todavía no registraste ahorros. Empezá con el botón de abajo.</Text>}
             <Link href="/saldos" asChild>
-              <Pressable onPress={() => tap()} style={{ marginTop: 8, minHeight: 44, justifyContent: 'center' }}><Text style={{ color: c.accent, fontWeight: '700' }}>¿No coincide? Ajustar lo ahorrado ›</Text></Pressable>
+              <Pressable onPress={() => tap()} style={{ minHeight: 36, justifyContent: 'center' }}><Text style={{ color: c.accent, fontWeight: '700' }}>¿No coincide? Ajustar lo ahorrado ›</Text></Pressable>
             </Link>
-          </Card>
+          </Hero>
 
           {/* Meta */}
           <Card>

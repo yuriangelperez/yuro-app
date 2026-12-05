@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { Dona, type Porcion } from '../../src/charts';
@@ -7,8 +7,10 @@ import { convertir, movimientosDe, saldosAl, saldosPorCuenta, useConversor, useF
 import { Icono, iconoDe } from '../../src/iconos';
 import { c, catInfo, suave } from '../../src/theme';
 import type { Moneda, Movimiento } from '../../src/types';
-import { Acciones, Barra, Card, Bloque, Chip, EstadoSync, Fab, Fila, Hoja, Pastilla, Seccion, Segmentado, Tablero, centrado, MesSelector, SelectorMoneda, Tip, Titulo, s, tap } from '../../src/ui';
+import { Barra, Card, Bloque, Cifra, CuadroIcono, EstadoSync, Fab, Fila, Hoja, Pastilla, Seccion, Segmentado, Tablero, TarjetaHero, centrado, SelectorMoneda, Tip, Titulo, s, tap } from '../../src/ui';
+import { AccesosInicio, AnotadosHoy, BotonIcono, EncabezadoSeccion, Saludo, SugerenciaInicio } from '../../src/inicio';
 import { sincronizarMpAuto } from '../../src/mp';
+import { useResumenPlata } from '../../src/resumenPlata';
 import { calcularQuedaria } from '../../src/proyeccion';
 import { descripcion as descRec, proxima as proxRec, tieneMovimiento } from '../../src/recurrentes';
 import { MESES, diasDelMes, etiquetaMes, fechaCorta, hoyYmd, masReciente, mesActual, money, pct, sumaMes } from '../../src/util';
@@ -32,7 +34,7 @@ const totales = (lista: Movimiento[], conv: (v: number, de: Moneda) => number) =
 };
 
 const Mini = ({ emoji, titulo, valor, color, moneda }: { emoji: string; titulo: string; valor: number; color: string; moneda: Moneda }) => (
-  <View style={{ flex: 1, backgroundColor: c.card2, borderRadius: 12, padding: 10 }}>
+  <View style={{ flex: 1, backgroundColor: c.card2, borderRadius: 14, padding: 10 }}>
     <Icono nombre={iconoDe(emoji)} color={color === c.text ? c.muted : color} size={18} />
     <Text style={{ color: c.muted, fontSize: 12, marginTop: 4 }}>{titulo}</Text>
     <Text style={{ color, fontWeight: '800', fontSize: 14 }} numberOfLines={1} adjustsFontSizeToFit>{money(valor, moneda)}</Text>
@@ -48,17 +50,17 @@ const Comparativa = ({ modo, onModo, hecho, pendiente, color, moneda, etiquetas,
   const celdas: [Modo, string, number][] = [['hoy', etiquetas[0], hecho], ['plan', etiquetas[1], pendiente], ['todo', etiquetas[2], hecho + pendiente]];
   return (
     <View style={{ marginBottom: 12 }}>
-      <Segmentado opciones={MODOS} valor={modo} onChange={onModo} color={color} />
+      <Segmentado opciones={MODOS} valor={modo} onChange={onModo} />
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
         {celdas.map(([m, t, v]) => (
-          <View key={m} style={{ flex: 1, backgroundColor: c.card2, borderRadius: 12, padding: 10, borderWidth: 1, borderColor: modo === m ? color : 'transparent' }}>
+          <View key={m} style={{ flex: 1, backgroundColor: c.card2, borderRadius: 14, padding: 10, borderWidth: 1, borderColor: modo === m ? color : 'transparent' }}>
             <Text style={{ color: c.muted, fontSize: 12 }} numberOfLines={2}>{t}</Text>
             <Text style={{ color: modo === m ? c.text : c.muted, fontWeight: '700', fontSize: 14, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{ver(v)}</Text>
           </View>
         ))}
       </View>
       {quedaria !== undefined && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8, backgroundColor: suave(quedaria < 0 ? c.gasto : c.ingreso), borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8, backgroundColor: suave(quedaria < 0 ? c.gasto : c.ingreso), borderRadius: 14, paddingVertical: 10, paddingHorizontal: 12 }}>
           <Text style={{ color: c.text, fontSize: 13, flex: 1 }}>{quedariaTexto}</Text>
           <Text style={{ color: quedaria < 0 ? c.gasto : c.ingreso, fontWeight: '800', fontSize: 16 }}>{ver(quedaria)}</Text>
         </View>
@@ -75,7 +77,7 @@ const Leyenda = ({ color, t }: { color: string; t: string }) => (
 );
 
 export default function Resumen() {
-  const { sincronizando, sincronizar, presupuestos, porAnio, url, setMonedaVista, actualizarCotizaciones, saldosIniciales, ahorrosIniciales, recurrentes, recienGenerados, limpiarGenerados, planificados } = useFinanzas();
+  const { sincronizando, sincronizar, presupuestos, porAnio, url, setMonedaVista, actualizarCotizaciones, saldosIniciales, ahorrosIniciales, recurrentes, recienGenerados, limpiarGenerados } = useFinanzas();
   const sugeridas = useTransferenciasSugeridas();
   // Deslizar para actualizar: además de la hoja, trae lo último de Mercado Pago
   const actualizar = async () => {
@@ -104,7 +106,8 @@ export default function Resumen() {
   const conPendIng = modoIng !== 'hoy';
   const [vistaTorta, setVistaTorta] = useState<'gastos' | 'ingresos'>('gastos');
   const [verAlertas, setVerAlertas] = useState(false);
-  const [verMas, setVerMas] = useState(false);
+  const [personalizando, setPersonalizando] = useState(false); // edición de las tarjetas del Inicio
+  const [verListaAlertas, setVerListaAlertas] = useState(false);
   const [oculto, setOculto] = useState(false); // ojito: esconde los importes grandes
   const $ = (n: number) => money(n, vista);
   // Lo que falta cobrar / pagar este mes (planificados y suscripciones pendientes), en la moneda de vista
@@ -240,13 +243,49 @@ export default function Resumen() {
     .sort((a, b) => b.gastado / b.tope - a.gastado / a.tope);
   const base = Math.max(r.ingresos, r.gastos + r.ahorro, 1);
 
+  // Montos chicos de las tarjetas: se esconden con el ojito
+  const ver = (n: number) => (oculto ? '••••' : $(n));
+  const ultimos = [...movimientos].sort(masReciente).slice(0, 5);
+  const par = sugeridas[0];
+  const plata = useResumenPlata();
+  // Cambia la moneda en que se ven los montos (ARS → USD → USDT) con una pastilla chica
+  const MONEDAS_VISTA: Moneda[] = ['ARS', 'USD', 'USDT'];
+  const sigMoneda = () => { tap(); setMonedaVista(MONEDAS_VISTA[(MONEDAS_VISTA.indexOf(vista) + 1) % MONEDAS_VISTA.length]); };
+  const pastillaMoneda = (
+    <Pressable onPress={sigMoneda} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Ver en ${vista}. Tocá para cambiar de moneda`}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 4, height: 30, paddingHorizontal: 10, borderRadius: 999, backgroundColor: suave(c.bg, '80'), borderWidth: 1, borderColor: c.heroBorde, opacity: pressed ? 0.85 : 1 })}>
+      <Text style={{ color: c.text, fontSize: 12, fontWeight: '600' }}>{vista}</Text>
+      <Icono nombre="cambio" color={c.muted} size={12} />
+    </Pressable>
+  );
+  const etiquetaHero = (t: string) => <Text style={{ color: c.muted, fontSize: 14, fontWeight: '500', flex: 1 }} numberOfLines={1}>{t}</Text>;
+  // Recuadro oscuro del hero: un dato a la izquierda (grande, con color) y otro a la derecha
+  const cajaHero = (izq: string, vIzq: string, colIzq: string, der: string, vDer: string, extra?: React.ReactNode) => (
+    <View style={{ backgroundColor: suave(c.bg, '99'), borderRadius: 18, paddingVertical: 14, paddingHorizontal: 16, marginTop: 16, flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ color: c.muted, fontSize: 13 }} numberOfLines={2}>{izq}</Text>
+        <View style={{ marginTop: 3 }}><Cifra texto={vIzq} size={22} color={colIzq} /></View>
+      </View>
+      <View style={{ alignItems: 'flex-end', flexShrink: 1 }}>
+        <Text style={{ color: c.muted, fontSize: 13 }} numberOfLines={1}>{der}</Text>
+        <View style={{ marginTop: 3 }}><Cifra texto={vDer} size={17} peso="700" /></View>
+        {extra}
+      </View>
+    </View>
+  );
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <MesSelector />
-      <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 100, ...centrado(760) }} refreshControl={<RefreshControl refreshing={sincronizando} onRefresh={actualizar} tintColor={c.text} />}>
+      <Saludo derecha={
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <BotonIcono icono={oculto ? 'ojoNo' : 'ojo'} etiqueta={oculto ? 'Mostrar montos' : 'Ocultar montos'} onPress={() => setOculto(!oculto)} />
+          <BotonIcono icono="ajustes" etiqueta="Personalizar Inicio" onPress={() => setPersonalizando(!personalizando)} />
+          <BotonIcono icono="campana" etiqueta={alertas.length ? `${alertas.length} cosas para revisar` : 'Avisos'} punto={alertas.length > 0} onPress={() => setVerAlertas(true)} />
+        </View>
+      } />
+      <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 8, paddingBottom: 120, ...centrado(760) }} refreshControl={<RefreshControl refreshing={sincronizando} onRefresh={actualizar} tintColor={c.text} />}>
         <EstadoSync />
         {recienGenerados.length > 0 && (
-          <View style={[s.tip, { borderColor: c.ingreso, backgroundColor: '#2ecc8f1a' }]}>
+          <View style={[s.tip, { borderColor: c.ingreso, backgroundColor: suave(c.ingreso, '1a') }]}>
             <View style={{ marginRight: 10 }}><Icono nombre="repetir" color={c.ingreso} size={20} /></View>
             <Text style={{ color: c.text, flex: 1, lineHeight: 19 }}>
               Se cargaron solos: <Text style={{ fontWeight: '700' }}>{recienGenerados.join(', ')}</Text>. Si algún monto cambió, editalo en Movimientos.
@@ -262,70 +301,104 @@ export default function Resumen() {
           </Pressable>
         )}
 
-        <Tablero id="home" unaColumna ordenPorDefecto={['hero', 'alertas', 'acciones', 'balance', 'torta', 'ultimos']} ocultosPorDefecto={['total', 'efectivo', 'monedas', 'proyeccion', 'reservas', 'cuotas', 'deudas', 'planificados', 'recurrentes', 'datos', 'efvsdig', 'presupuestos']}>
-        <Bloque id="hero" nombre="Para gastar hoy">
-        <Card style={{ paddingVertical: 20 }}>
+        {/* 1. Lo más importante: cuánto podés gastar y cuánto te quedaría */}
+        <TarjetaHero style={{ marginBottom: 14 }}>
           {esFuturo ? (
             <>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={{ color: c.muted, fontSize: 13, fontWeight: '500' }}>Previsto para {etiquetaMes(mes)}</Text>
-                <SelectorMoneda valor={vista} onChange={setMonedaVista} chico />
-              </View>
-              <Text style={{ color: previstoCobrar - previstoPagar < 0 ? c.gasto : c.ingreso, fontSize: 38, fontWeight: '700', letterSpacing: -1, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>
-                {previstoCobrar - previstoPagar < 0 ? '−' : '+'}{$(Math.abs(previstoCobrar - previstoPagar))}
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                <Pastilla texto={`+${$(previstoCobrar)} por cobrar`} positivo />
-                <Pastilla texto={`−${$(previstoPagar)} por pagar`} positivo={false} />
-              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{etiquetaHero(`Previsto para ${etiquetaMes(mes)}`)}{pastillaMoneda}</View>
+              <View style={{ marginTop: 6 }}><Cifra texto={(previstoCobrar - previstoPagar < 0 ? '-' : '+') + $(Math.abs(previstoCobrar - previstoPagar))} color={previstoCobrar - previstoPagar < 0 ? c.gasto : c.ingreso} /></View>
+              {cajaHero('Por cobrar', '+' + $(previstoCobrar), c.ingreso, 'Por pagar', $(previstoPagar))}
             </>
           ) : mes !== mesActual() ? (
             <>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={{ color: c.muted, fontSize: 13, fontWeight: '500' }}>Dinero al cierre de {etiquetaMes(mes)}</Text>
-                <SelectorMoneda valor={vista} onChange={setMonedaVista} chico />
-              </View>
-              <Text style={{ color: totalTodo < 0 ? c.gasto : c.text, fontSize: 38, fontWeight: '700', letterSpacing: -1, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>{$(totalTodo)}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{etiquetaHero(`Dinero al cierre de ${etiquetaMes(mes)}`)}{pastillaMoneda}</View>
+              <View style={{ marginTop: 6 }}><Cifra texto={oculto ? '••••••' : $(totalTodo)} color={totalTodo < 0 ? c.gasto : c.text} /></View>
+              {cajaHero('Te quedó libre ese mes', oculto ? '••••' : $(r.libre), r.libre < 0 ? c.gasto : c.ingreso, 'Gastaste', ver(r.gastos))}
             </>
           ) : (
             <>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Pressable onPress={() => { tap(); setOculto(!oculto); }} hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={{ color: c.muted, fontSize: 13, fontWeight: '500' }}>Para gastar hoy</Text>
-                  <Icono nombre={oculto ? 'ojoNo' : 'ojo'} color={c.muted} size={18} />
-                </Pressable>
-                <SelectorMoneda valor={vista} onChange={setMonedaVista} chico />
-              </View>
-              <Text style={{ color: quedaria.libreHoy < 0 ? c.gasto : c.text, fontSize: 40, fontWeight: '800', letterSpacing: -1, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>{oculto ? '••••••' : $(quedaria.libreHoy)}</Text>
-              <Text style={{ color: c.muted, fontSize: 12, marginTop: 2 }}>Efectivo y billeteras, sin reservas ni ahorros</Text>
-              {pendientesAgenda.length > 0 && (
-                <>
-                  <View style={{ height: 1, backgroundColor: c.border, marginVertical: 14 }} />
-                  <Text style={{ color: c.muted, fontSize: 13, fontWeight: '500' }}>Te quedaría a fin de mes</Text>
-                  <Text style={{ color: quedaria.queda < 0 ? c.gasto : c.ingreso, fontSize: 26, fontWeight: '800', letterSpacing: -0.5, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{oculto ? '••••••' : $(quedaria.queda)}</Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                    <Pastilla texto={`+${oculto ? '••••' : $(quedaria.porCobrar)} por cobrar`} positivo />
-                    <Pastilla texto={`−${oculto ? '••••' : $(quedaria.porPagar)} por pagar`} positivo={false} />
-                  </View>
-                </>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{etiquetaHero('Para gastar hoy')}{pastillaMoneda}</View>
+              <View style={{ marginTop: 6 }}><Cifra texto={oculto ? '••••••' : $(quedaria.libreHoy)} color={quedaria.libreHoy < 0 ? c.gasto : c.text} /></View>
+              {/* En cero o en rojo, una ayuda tranquila en vez de un número alarmante solo */}
+              {quedaria.libreHoy <= 0 && (
+                <Text style={{ color: c.muted, fontSize: 13, marginTop: 4, lineHeight: 18 }}>
+                  {!cuentas.length ? 'Cargá tus cuentas y su saldo para ver cuánto tenés.' : quedaria.libreHoy < 0 ? 'Gastaste más de lo que hay en tus cuentas. Revisá los saldos en Cuentas.' : 'Efectivo y billeteras, sin reservas ni ahorros.'}
+                </Text>
               )}
+              {/* Te quedaría = Para gastar hoy + por cobrar − por pagar (calcularQuedaria) */}
+              {cajaHero('Te quedaría a fin de mes', oculto ? '••••' : $(quedaria.queda), quedaria.queda < 0 ? c.gasto : c.ingreso, 'Por pagar', ver(quedaria.porPagar),
+                quedaria.porCobrar > 0 ? <Text style={{ color: c.ingreso, fontSize: 12, marginTop: 2 }} numberOfLines={1}>+{ver(quedaria.porCobrar)} por cobrar</Text> : undefined)}
             </>
           )}
-        </Card>
-        </Bloque>
+        </TarjetaHero>
 
+        {/* 2. Todo lo demás son tarjetas que se pueden ocultar y ordenar ("Personalizar Inicio", o el ícono del encabezado) */}
+        <Tablero id="inicio" unaColumna editarAbajo editando={personalizando} onEditando={setPersonalizando} etiquetaEditar="Personalizar Inicio"
+          ocultosPorDefecto={['tuplata']}
+          ordenPorDefecto={['autos', 'sugerencias', 'transferencias', 'accesos', 'ultimos', 'balance', 'torta', 'alertas', 'presupuestos', 'cuotas', 'monedas', 'total', 'efectivo', 'reservas', 'proyeccion', 'deudas', 'planificados', 'recurrentes', 'datos', 'efvsdig', 'tuplata']}>
+        <Bloque id="autos" nombre="Se anotaron solos"><AnotadosHoy /></Bloque>
+        <Bloque id="sugerencias" nombre="Yuro te sugiere"><SugerenciaInicio /></Bloque>
+        {(!!par || depositos.length > 0) && (
+        <Bloque id="transferencias" nombre="Posibles transferencias">
+        {par && (
+          <Pressable onPress={() => { tap(); router.push('/cuentas'); }} accessibilityRole="button"
+            style={({ pressed }) => [s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: suave(c.ia, '0d'), borderColor: suave(c.ia, '33'), opacity: pressed ? 0.85 : 1 }]}>
+            <Icono nombre="transferir" color={c.transferencia} size={22} />
+            <Text style={{ color: c.text, flex: 1, fontSize: 14, lineHeight: 20 }}>
+              “{par.egreso.concepto}” parece una <Text style={{ fontWeight: '700' }}>transferencia entre tus cuentas</Text>, no un gasto.{sugeridas.length > 1 ? ` (y ${sugeridas.length - 1} más)` : ''}
+            </Text>
+            <Text style={{ color: c.accent, fontWeight: '700', fontSize: 14 }}>Revisar</Text>
+          </Pressable>
+        )}
+        {depositos.length > 0 && (
+          <Pressable onPress={() => { tap(); router.push('/cuentas'); }} accessibilityRole="button" style={({ pressed }) => [s.card, { flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.85 : 1 }]}>
+            <Icono nombre="carpeta" color={c.reserva} size={22} />
+            <Text style={{ color: c.text, flex: 1, fontSize: 14, lineHeight: 20 }}>{depositos.length === 1 ? 'Un gasto de “Reserva” parece plata que pasaste a una reserva' : `${depositos.length} gastos de “Reserva” parecen plata que pasaste a una reserva`}: no son gastos.</Text>
+            <Text style={{ color: c.accent, fontWeight: '700', fontSize: 14 }}>Revisar</Text>
+          </Pressable>
+        )}
+
+        </Bloque>
+        )}
+        <Bloque id="accesos" nombre="Accesos directos"><AccesosInicio /></Bloque>
+        <Bloque id="ultimos" nombre="Últimos movimientos">
+          <View style={{ marginTop: 6 }}>
+            <EncabezadoSeccion titulo="Últimos movimientos" accion="Ver todos" onAccion={() => router.navigate('/movimientos')} />
+            <Card style={{ padding: 0, paddingVertical: 4, marginBottom: 24 }}>
+              {ultimos.length === 0 && <Text style={{ color: c.muted, padding: 16, fontSize: 14 }}>Todavía no hay movimientos. Tocá el + para cargar el primero.</Text>}
+              {ultimos.map((m) => <Fila key={m.id} m={m} />)}
+            </Card>
+          </View>
+        </Bloque>
+        {!esFuturo && (
+        <Bloque id="tuplata" nombre="Tu plata (resumen)">
+          {/* Opcional (oculta por defecto): una sola tarjeta compacta; el detalle está en /plata */}
+          <Card style={{ paddingVertical: 8 }}>
+            {plata.slice(0, 4).map((d, i) => (
+              <Pressable key={d.id} onPress={() => { tap(); router.push(d.ruta as never); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
+                <CuadroIcono icono={d.icono} color={d.color} size={30} />
+                <Text style={{ color: c.text, fontSize: 14, flex: 1 }} numberOfLines={1}>{d.t}</Text>
+                <Text style={{ color: d.rojo ? c.gasto : c.text, fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{d.valor === null ? '—' : ver(d.valor)}</Text>
+              </Pressable>
+            ))}
+            <Pressable onPress={() => { tap(); router.push('/plata'); }} accessibilityRole="button" style={{ alignItems: 'center', paddingTop: 10, borderTopWidth: 1, borderTopColor: c.border }}>
+              <Text style={{ color: c.accent, fontWeight: '600', fontSize: 14 }}>Ver todo ›</Text>
+            </Pressable>
+          </Card>
+        </Bloque>
+        )}
         {alertas.length > 0 && (
         <Bloque id="alertas" nombre="Para revisar">
           <View style={[s.card, { borderColor: alertas.some((a) => a.nivel === 'rojo') ? c.gasto : c.aviso }]}>
-            <Pressable onPress={() => { tap(); setVerAlertas(!verAlertas); }} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Pressable onPress={() => { tap(); setVerListaAlertas(!verListaAlertas); }} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center' }}>
               <View style={{ marginRight: 12 }}><Icono nombre="alerta" color={alertas.some((a) => a.nivel === 'rojo') ? c.gasto : c.aviso} size={22} /></View>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: c.text, fontWeight: '700' }}>{alertas.length} {alertas.length === 1 ? 'cosa para revisar' : 'cosas para revisar'}</Text>
                 <Text style={s.sub} numberOfLines={1}>{alertas[0].texto}</Text>
               </View>
-              <Text style={{ color: c.accent, fontWeight: '600' }}>{verAlertas ? 'Cerrar' : 'Ver'}</Text>
+              <Text style={{ color: c.accent, fontWeight: '600' }}>{verListaAlertas ? 'Cerrar' : 'Ver'}</Text>
             </Pressable>
-            {verAlertas && alertas.slice(0, 8).map((a) => (
+            {verListaAlertas && alertas.slice(0, 8).map((a) => (
               <Link key={a.id} href={a.ruta} asChild>
                 <Pressable onPress={() => tap()} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderTopWidth: 1, borderTopColor: c.border, marginTop: 8 }}>
                   <View style={{ width: 24 }}><View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: a.nivel === 'rojo' ? c.gasto : c.aviso }} /></View>
@@ -337,36 +410,6 @@ export default function Resumen() {
           </View>
         </Bloque>
         )}
-
-        <Bloque id="acciones" nombre="Accesos rápidos">
-        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
-          {[{ e: '🗓️', l: 'Planificados', r: '/planificados' }, { e: '🤝', l: 'Deudas', r: '/deudas' }, { e: '🗂️', l: 'Reservas', r: '/reservas' }].map((a) => (
-            <Link key={a.r} href={a.r as never} asChild>
-              <Pressable onPress={() => tap()} style={{ flex: 1, backgroundColor: c.card, borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}>
-                <Icono nombre={iconoDe(a.e)} color={c.text} size={22} />
-                <Text style={{ color: c.muted, fontSize: 12, marginTop: 6, fontWeight: '500' }} numberOfLines={1}>{a.l}</Text>
-              </Pressable>
-            </Link>
-          ))}
-          <Pressable onPress={() => { tap(); setVerMas(true); }} accessibilityRole="button" style={{ flex: 1, backgroundColor: c.card, borderRadius: 14, paddingVertical: 14, alignItems: 'center' }}>
-            <Icono nombre="puntos" color={c.text} size={22} />
-            <Text style={{ color: c.muted, fontSize: 12, marginTop: 6, fontWeight: '500' }}>Más</Text>
-          </Pressable>
-        </View>
-        <Hoja visible={verMas} onCerrar={() => setVerMas(false)} titulo="Accesos">
-          <Acciones items={[
-            { emoji: '🧮', label: 'Calculadora', ruta: '/calculadora' },
-            { emoji: '💵', label: 'Efectivo', ruta: '/efectivo' },
-            { emoji: '🏦', label: 'Cuentas', ruta: '/cuentas' },
-            { emoji: '🎯', label: 'Presupuestos', ruta: '/presupuestos' },
-            { emoji: '🗓️', label: 'Planificados', ruta: '/planificados' },
-            { emoji: '🗂️', label: 'Reservas', ruta: '/reservas' },
-            { emoji: '🤝', label: 'Deudas', ruta: '/deudas' },
-            { emoji: '📈', label: 'Patrimonio', ruta: '/patrimonio' },
-            { emoji: '🔁', label: 'Recurrentes', ruta: '/recurrentes' },
-          ]} />
-        </Hoja>
-        </Bloque>
 
         <Bloque id="total" nombre="Dinero total">
         {esFuturo ? (
@@ -412,11 +455,11 @@ export default function Resumen() {
           <Bloque id="efectivo" nombre="Efectivo y digital">
           <Link href="/efectivo" asChild>
             <Pressable onPress={() => tap()} style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
-              <View style={{ flex: 1, backgroundColor: c.card, borderRadius: 12, padding: 12 }}>
+              <View style={{ flex: 1, backgroundColor: c.card, borderRadius: 14, padding: 12 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icono nombre="billete" color={c.ingreso} size={16} /><Text style={s.sub}>Efectivo</Text></View>
                 <Text style={{ color: c.text, fontWeight: '700', fontSize: 16, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{oculto ? '••••' : $(efectivoTotal)}</Text>
               </View>
-              <View style={{ flex: 1, backgroundColor: c.card, borderRadius: 12, padding: 12 }}>
+              <View style={{ flex: 1, backgroundColor: c.card, borderRadius: 14, padding: 12 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icono nombre="celular" color={c.transferencia} size={16} /><Text style={s.sub}>Digital</Text></View>
                 <Text style={{ color: c.text, fontWeight: '700', fontSize: 16, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{oculto ? '••••' : $(digitalTotal)}</Text>
               </View>
@@ -489,12 +532,12 @@ export default function Resumen() {
 
             {/* Dos números distintos: lo que tenés hoy y lo que te va a quedar después de cobrar y pagar */}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 }}>
-              <View style={{ flexGrow: 1, flexBasis: 200, backgroundColor: c.card2, borderRadius: 14, padding: 14 }}>
+              <View style={{ flexGrow: 1, flexBasis: 200, backgroundColor: c.card2, borderRadius: 18, padding: 14 }}>
                 <Text style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>Tenés hoy</Text>
                 <Text style={{ color: quedaria.libreHoy < 0 ? c.gasto : c.text, fontSize: 34, fontWeight: '800', letterSpacing: -1, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>{oculto ? '••••••' : $(quedaria.libreHoy)}</Text>
                 <Text style={{ color: c.muted, fontSize: 11, marginTop: 2 }}>efectivo y billeteras, sin reservas ni Binance</Text>
               </View>
-              <View style={{ flexGrow: 1, flexBasis: 200, backgroundColor: (quedaria.queda < 0 ? c.gasto : c.ingreso) + '1f', borderRadius: 14, padding: 14 }}>
+              <View style={{ flexGrow: 1, flexBasis: 200, backgroundColor: (quedaria.queda < 0 ? c.gasto : c.ingreso) + '1f', borderRadius: 18, padding: 14 }}>
                 <Text style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>Te quedaría después</Text>
                 <Text style={{ color: quedaria.queda < 0 ? c.gasto : c.ingreso, fontSize: 34, fontWeight: '800', letterSpacing: -1, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>{oculto ? '••••••' : $(quedaria.queda)}</Text>
                 <Text style={{ color: c.muted, fontSize: 11, marginTop: 2 }}>de cobrar y pagar {pendientesAgenda.length} {pendientesAgenda.length === 1 ? 'pendiente' : 'pendientes'}</Text>
@@ -503,11 +546,11 @@ export default function Resumen() {
 
             {/* Qué pasa entre uno y otro */}
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-              <View style={{ flex: 1, backgroundColor: c.card2, borderRadius: 12, padding: 12 }}>
+              <View style={{ flex: 1, backgroundColor: c.card2, borderRadius: 14, padding: 12 }}>
                 <Text style={{ color: c.muted, fontSize: 12 }}>Por cobrar</Text>
                 <Text style={{ color: c.ingreso, fontWeight: '800', fontSize: 16, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>+{oculto ? '••••' : $(quedaria.porCobrar)}</Text>
               </View>
-              <View style={{ flex: 1, backgroundColor: c.card2, borderRadius: 12, padding: 12 }}>
+              <View style={{ flex: 1, backgroundColor: c.card2, borderRadius: 14, padding: 12 }}>
                 <Text style={{ color: c.muted, fontSize: 12 }}>Por pagar</Text>
                 <Text style={{ color: c.gasto, fontWeight: '800', fontSize: 16, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>−{oculto ? '••••' : $(quedaria.porPagar)}</Text>
               </View>
@@ -584,7 +627,7 @@ export default function Resumen() {
                   const activo = sel === p.label;
                   const pend = conPendientes ? pendPorCat[p.label]?.valor ?? 0 : 0;
                   return (
-                    <Pressable key={p.label} onPress={() => { tap(); setSel(activo ? null : p.label); }} style={{ paddingVertical: 8, paddingHorizontal: 8, borderRadius: 10, backgroundColor: activo ? c.card2 : 'transparent', opacity: sel && !activo ? 0.5 : 1 }}>
+                    <Pressable key={p.label} onPress={() => { tap(); setSel(activo ? null : p.label); }} style={{ paddingVertical: 8, paddingHorizontal: 8, borderRadius: 12, backgroundColor: activo ? c.card2 : 'transparent', opacity: sel && !activo ? 0.5 : 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
                         <View style={{ width: 28, height: 28, borderRadius: 8, marginRight: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: suave(p.color) }}><Icono nombre={catInfo(p.label).icono ?? 'tag'} color={p.color} size={16} /></View>
                         <View style={{ flex: 1 }}>
@@ -631,7 +674,7 @@ export default function Resumen() {
                   const activo = selIng === p.label;
                   const pend = conPendIng ? pendIngPorCat[p.label]?.valor ?? 0 : 0;
                   return (
-                    <Pressable key={p.label} onPress={() => { tap(); setSelIng(activo ? null : p.label); }} style={{ paddingVertical: 8, paddingHorizontal: 8, borderRadius: 10, backgroundColor: activo ? c.card2 : 'transparent', opacity: selIng && !activo ? 0.5 : 1 }}>
+                    <Pressable key={p.label} onPress={() => { tap(); setSelIng(activo ? null : p.label); }} style={{ paddingVertical: 8, paddingHorizontal: 8, borderRadius: 12, backgroundColor: activo ? c.card2 : 'transparent', opacity: selIng && !activo ? 0.5 : 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
                         <View style={{ width: 28, height: 28, borderRadius: 8, marginRight: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: suave(p.color) }}><Icono nombre={catInfo(p.label).icono ?? 'tag'} color={p.color} size={16} /></View>
                         <View style={{ flex: 1 }}>
@@ -685,28 +728,6 @@ export default function Resumen() {
               {cuotas.terminan.length > 0 && <Text style={{ color: c.ingreso, marginTop: 8 }}>Este mes terminás: {cuotas.terminan.map((p) => p.ultima.concepto).join(', ')}</Text>}
             </Pressable>
           </Link>
-        </Bloque>
-        )}
-
-        {/* Posibles transferencias entre cuentas propias */}
-        {(depositos.length > 0 || sugeridas.length > 0) && (
-        <Bloque id="transferencias" nombre="Transferencias sugeridas">
-        {depositos.length > 0 && (
-          <Link href="/cuentas" asChild>
-            <Pressable onPress={() => tap()} style={s.tip}>
-              <View style={{ marginRight: 10 }}><Icono nombre="carpeta" color={c.reserva} size={20} /></View>
-              <Text style={{ color: c.text, flex: 1 }}>{depositos.length === 1 ? 'Un gasto de “Reserva” parece plata que pasaste a una reserva' : `${depositos.length} gastos de “Reserva” parecen plata que pasaste a una reserva`}. Tocá para pasarlos a transferencia: no son gastos.</Text>
-            </Pressable>
-          </Link>
-        )}
-        {sugeridas.length > 0 && (
-          <Link href="/cuentas" asChild>
-            <Pressable onPress={() => tap()} style={s.tip}>
-              <View style={{ marginRight: 10 }}><Icono nombre="transferir" color={c.transferencia} size={20} /></View>
-              <Text style={{ color: c.text, flex: 1 }}>{sugeridas.length === 1 ? 'Un movimiento parece una transferencia entre tus cuentas' : `${sugeridas.length} movimientos parecen transferencias entre tus cuentas`}. Tocá para revisar: así no inflan tus gastos e ingresos.</Text>
-            </Pressable>
-          </Link>
-        )}
         </Bloque>
         )}
 
@@ -788,7 +809,7 @@ export default function Resumen() {
           </View>
           {presu.length === 0 && (
             <Link href="/presupuestos" asChild>
-              <Pressable style={{ backgroundColor: c.card2, borderRadius: 12, padding: 14 }}>
+              <Pressable style={{ backgroundColor: c.card2, borderRadius: 14, padding: 14 }}>
                 <Text style={{ color: c.text }}>Definí un tope mensual (ej. Comida $200.000) y la app te avisa cuando te estés por pasar. Tocá para crear uno.</Text>
               </Pressable>
             </Link>
@@ -845,19 +866,18 @@ export default function Resumen() {
         </Bloque>
         )}
 
-        <Bloque id="ultimos" nombre="Últimos del mes">
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
-          <Text style={s.h}>Últimos movimientos</Text>
-          <Link href="/movimientos" asChild><Pressable onPress={() => tap()} hitSlop={8}><Text style={{ color: c.accent, fontWeight: '600' }}>Ver todos</Text></Pressable></Link>
-        </View>
-        <Card style={{ padding: 0, paddingVertical: 4 }}>
-          {movimientos.length === 0 && <Text style={{ color: c.muted, padding: 16 }}>Todavía no hay movimientos. Tocá el + para cargar el primero.</Text>}
-          {[...movimientos].sort(masReciente).slice(0, 5).map((m) => <Fila key={m.id} m={m} />)}
-        </Card>
-        </Bloque>
         </Tablero>
-        <Text style={{ color: c.muted, fontSize: 12, textAlign: 'center', marginTop: 8, lineHeight: 17 }}>Presupuestos, cuotas, deudas y más tarjetas: tocá “Editar tarjetas” para sumarlas.</Text>
       </ScrollView>
+      <Hoja visible={verAlertas} onCerrar={() => setVerAlertas(false)} titulo={alertas.length ? `${alertas.length} ${alertas.length === 1 ? 'cosa para revisar' : 'cosas para revisar'}` : 'Avisos'}>
+        {alertas.length === 0 && <Text style={{ color: c.muted, fontSize: 14, paddingVertical: 8 }}>Nada para revisar. Te avisamos acá cuando un presupuesto se pase, venza una deuda o falte cargar algo.</Text>}
+        {alertas.slice(0, 12).map((al, i) => (
+          <Pressable key={al.id} onPress={() => { tap(); setVerAlertas(false); router.push(al.ruta as never); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
+            <CuadroIcono icono="alerta" color={al.nivel === 'rojo' ? c.gasto : c.aviso} size={36} />
+            <Text style={{ color: c.text, flex: 1, fontSize: 14, lineHeight: 19 }}>{al.texto}</Text>
+            <Icono nombre="adelante" color={c.muted} size={16} />
+          </Pressable>
+        ))}
+      </Hoja>
       <Fab />
     </View>
   );

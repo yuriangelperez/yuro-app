@@ -1,6 +1,8 @@
 // Evaluador de la calculadora: + − × ÷, paréntesis y %. Coma decimal. Sin eval: un parser recursivo chico.
 // Convención de calculadora de bolsillo: "200 + 10%" = 220 (el % se toma sobre lo anterior); "50%" solo = 0,5.
 
+import { parseMonto } from './util';
+
 export const OPERADORES = ['+', '−', '×', '÷'] as const;
 
 type Tok = { t: 'n'; v: number } | { t: 'op'; v: string } | { t: '(' } | { t: ')' } | { t: '%' };
@@ -108,3 +110,26 @@ export function pulsarCalc(cuenta: string, k: string): string {
   if (numero === '0' && k !== ',') return cuenta.slice(0, -1) + (k === '000' ? '0' : k);
   return cuenta + k;
 }
+
+// ---- Monto de un movimiento escrito con el teclado del celu ----
+// Se aceptan coma o punto como decimal ("1500,5", "1500.5") y punto de miles ("1.500,50"), y sumas/restas ("1500+2300").
+// Cada número se lee con parseMonto (formato argentino); el resultado queda redondeado a centavos.
+export const limpiarMonto = (texto: string) => texto.replace(/-/g, '−').replace(/[^\d.,+−]/g, '');
+export const evaluarMonto = (expr: string) => {
+  const partes = limpiarMonto(expr).match(/[+−]?[^+−]+/g) ?? [];
+  const total = partes.reduce((a, p) => {
+    const n = parseMonto(p.replace(/^[+−]/, '')) ?? 0;
+    return a + (p.startsWith('−') ? -n : n);
+  }, 0);
+  return Math.round(total * 100) / 100;
+};
+// Botones "+", "−" y "=" junto al campo: agregan la operación (sin duplicarla) o resuelven la cuenta.
+export const operarMonto = (expr: string, op: '+' | '−' | '=') => {
+  const e = limpiarMonto(expr);
+  if (op === '=') {
+    const v = Math.max(0, evaluarMonto(e));
+    return v ? String(v).replace('.', ',') : '';
+  }
+  if (!e) return e;
+  return /[+−]$/.test(e) ? e.slice(0, -1) + op : e + op;
+};

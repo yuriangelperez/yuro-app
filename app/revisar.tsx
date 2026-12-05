@@ -7,11 +7,11 @@ import { cambiosMalHechos, fueraDelMes, cuotasRotas, enCero, pagosEnCuentaEquivo
 import { useDepositosReserva, useFinanzas } from '../src/store';
 import { c, radio, suave, tipo as tipoTxt } from '../src/theme';
 import { Icono } from '../src/iconos';
-import { Card, centrado, Chip, MAX_FORM, s, tap, Titulo, Vacio } from '../src/ui';
+import { Card, centrado, Chip, Encabezado, Hero, MAX_FORM, s, tap, Titulo, Vacio } from '../src/ui';
 import { fechaCorta, hoyYmd, money } from '../src/util';
 
 const Boton = ({ t, onPress, color = c.accent, ocupado }: { t: string; onPress: () => void; color?: string; ocupado?: boolean }) => (
-  <Pressable onPress={onPress} disabled={ocupado} accessibilityRole="button" style={{ backgroundColor: color === c.gasto ? 'transparent' : color, borderWidth: 1, borderColor: color, borderRadius: radio.m, minHeight: 44, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', marginTop: 10, opacity: ocupado ? 0.6 : 1 }}>
+  <Pressable onPress={onPress} disabled={ocupado} accessibilityRole="button" style={{ backgroundColor: color === c.gasto ? 'transparent' : color, borderWidth: 1, borderColor: color, borderRadius: radio.total, minHeight: 46, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', marginTop: 10, opacity: ocupado ? 0.6 : 1 }}>
     <Text style={{ color: color === c.gasto ? c.gasto : c.sobre, fontWeight: '700', textAlign: 'center' }}>{ocupado ? 'Trabajando…' : t}</Text>
   </Pressable>
 );
@@ -148,17 +148,14 @@ export default function Revisar() {
   );
 
   return (
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }}>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <Encabezado titulo="Revisar mis datos" sub="Errores de carga que se arreglan con un toque" atras ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado(MAX_FORM) }}>
       {total === 0 ? (
-        <Vacio icono="check" color={c.ingreso} titulo="Todo en orden" texto="No encontré duplicados, montos raros ni cuotas que no cierren en tus movimientos, cuentas ni recurrentes." />
+        <Vacio icono="check" color={c.ingreso} titulo="Todo en orden" texto="No encontré duplicados, montos raros ni cuotas que no cierren." />
       ) : (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: suave(c.aviso), borderRadius: radio.l, padding: 14, marginBottom: 14 }}>
-          <Icono nombre="alerta" color={c.aviso} size={24} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: c.text, fontSize: 17, fontWeight: '700' }}>Encontré {total} {total === 1 ? 'cosa' : 'cosas'} para revisar</Text>
-            <Text style={[s.sub, { marginTop: 2 }]}>Cada corrección se hace con un toque. Después revisá en “Efectivo y digital” que tus saldos coincidan.</Text>
-          </View>
-        </View>
+        <Hero etiqueta="Para revisar" valor={`${total} ${total === 1 ? 'cosa' : 'cosas'}`} color={c.aviso} nota="Después mirá en “Efectivo y digital” que tus saldos coincidan."
+          derecha={<View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: suave(c.aviso, '26'), alignItems: 'center', justifyContent: 'center' }}><Icono nombre="alerta" color={c.aviso} size={22} /></View>} />
       )}
 
       {programados.length > 0 && (
@@ -395,5 +392,6 @@ export default function Revisar() {
         </>
       )}
     </ScrollView>
+    </View>
   );
 }

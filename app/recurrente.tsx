@@ -3,10 +3,10 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { avisar, confirmar } from '../src/alerta';
 import { type Recurrente, useCategorias, useFinanzas } from '../src/store';
-import { METODOS, c, catInfo, metInfo } from '../src/theme';
+import { METODOS, c, catInfo, radio, suave } from '../src/theme';
 import type { Moneda } from '../src/types';
 import { DIAS_SEMANA, descripcion, FRECUENCIAS, type Frecuencia, vecesPorMes } from '../src/recurrentes';
-import { centrado, Chip, MAX_FORM, NuevaCategoria, SelectorMoneda, tap } from '../src/ui';
+import { BarraAccion, Boton, CampoFila, centrado, Chip, FormFila, FormTarjeta, MAX_FORM, MontoGrande, NuevaCategoria, PantallaTeclado, s, SelectorMoneda, tap } from '../src/ui';
 import { hoyYmd, mesActual, money, norm, parseMonto } from '../src/util';
 import { iconoMetodo } from '../src/iconos';
 
@@ -15,7 +15,7 @@ const TIPOS: { t: Recurrente['tipo']; label: string; color: string }[] = [
   { t: 'Ingreso', label: 'Ingreso', color: c.ingreso },
   { t: 'Ahorro', label: 'Ahorro', color: c.ahorro },
 ];
-const Etiqueta = ({ t }: { t: string }) => <Text style={{ color: c.muted, fontSize: 12, marginBottom: 8, marginTop: 10, textTransform: 'uppercase', letterSpacing: 0.5 }}>{t}</Text>;
+const Etiqueta = ({ t }: { t: string }) => <Text style={[s.h, { marginTop: 14, marginLeft: 4 }]}>{t}</Text>;
 const unir = (base: string[], usados: string[]) => [...new Set([...base, ...usados.filter(Boolean)])];
 
 export default function EditarRecurrente() {
@@ -43,7 +43,7 @@ export default function EditarRecurrente() {
   const categorias = useMemo(() => unir(listaCat, [previo?.categoria ?? '']), [listaCat, previo]);
   const categorias2 = useMemo(() => unir(listaCat2, [previo?.categoria2 ?? '']), [listaCat2, previo]);
   const color = TIPOS.find((x) => x.t === tipo)!.color;
-  const input = { backgroundColor: c.card, color: c.text, borderRadius: 12, padding: 14, borderWidth: 1, borderColor: c.border } as const;
+  const input = { backgroundColor: c.card, color: c.text, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: c.border } as const;
   const n = parseMonto(monto);
   const d = Math.round(Number(dia));
 
@@ -81,23 +81,28 @@ export default function EditarRecurrente() {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 60, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
-      <View style={{ flexDirection: 'row', backgroundColor: c.card, borderRadius: 14, padding: 4, marginBottom: 12 }}>
+    <PantallaTeclado>
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
+      {/* Monto grande arriba, el tipo como pastillas y los datos básicos en una tarjeta */}
+      <MontoGrande valor={monto} onChange={setMonto} moneda={moneda} color={color} etiqueta={frecuencia === 'mensual' ? 'Monto por mes' : frecuencia === 'quincenal' ? 'Monto por quincena' : 'Monto por semana'} autoFocus={!previo}>
+        {!!n && <Text style={{ color: c.muted, fontSize: 12, textAlign: 'center' }}>Por mes: {money(n * vecesPorMes({ frecuencia, dia: d }), moneda)} · Al año: {money(n * vecesPorMes({ frecuencia, dia: d }) * 12, moneda)}</Text>}
+      </MontoGrande>
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
         {TIPOS.map((x) => (
-          <Pressable key={x.t} onPress={() => { tap(); setTipo(x.t); }} style={{ flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center', backgroundColor: tipo === x.t ? x.color : 'transparent' }}>
-            <Text style={{ color: tipo === x.t ? c.sobre : c.muted, fontWeight: '700', fontSize: 13 }}>{x.label}</Text>
+          <Pressable key={x.t} onPress={() => { tap(); setTipo(x.t); }} accessibilityRole="button" accessibilityState={{ selected: tipo === x.t }}
+            style={{ flex: 1, minHeight: 44, borderRadius: radio.total, alignItems: 'center', justifyContent: 'center', backgroundColor: tipo === x.t ? suave(x.color, '33') : c.card, borderWidth: 1.5, borderColor: tipo === x.t ? x.color : c.border }}>
+            <Text style={{ color: tipo === x.t ? x.color : c.muted, fontWeight: '700' }}>{x.label}</Text>
           </Pressable>
         ))}
       </View>
-
-      <TextInput style={[input, { marginBottom: 10 }]} placeholder="Concepto (ej. Netflix, Sueldo)" placeholderTextColor={c.muted} value={concepto} onChangeText={setConcepto} />
-
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-        <Text style={{ color: c.muted, fontSize: 12, textTransform: 'uppercase' }}>{frecuencia === 'mensual' ? 'Monto por mes' : frecuencia === 'quincenal' ? 'Monto por quincena' : 'Monto por semana'}</Text>
-        <SelectorMoneda valor={moneda} onChange={setMoneda} chico />
-      </View>
-      <TextInput style={[input, { fontSize: 26, fontWeight: '800', color }]} placeholder="0" placeholderTextColor={c.muted} keyboardType="decimal-pad" value={monto} onChangeText={setMonto} />
-      {!!n && <Text style={{ color: c.muted, fontSize: 12, marginTop: 4 }}>Por mes: {money(n * vecesPorMes({ frecuencia, dia: d }), moneda)} · Al año: {money(n * vecesPorMes({ frecuencia, dia: d }) * 12, moneda)}</Text>}
+      <FormTarjeta>
+        <FormFila etiqueta="Concepto">
+          <CampoFila placeholder="Netflix, Sueldo…" value={concepto} onChangeText={setConcepto} />
+        </FormFila>
+        <FormFila etiqueta="Moneda" ultimo>
+          <SelectorMoneda valor={moneda} onChange={setMoneda} chico />
+        </FormFila>
+      </FormTarjeta>
 
       <Etiqueta t="¿Cada cuánto se repite?" />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
@@ -154,14 +159,15 @@ export default function EditarRecurrente() {
         </>
       )}
 
-      <Pressable onPress={onGuardar} style={{ backgroundColor: color, padding: 16, borderRadius: 14, alignItems: 'center', marginTop: 16 }}>
-        <Text style={{ color: c.sobre, fontWeight: '800', fontSize: 16 }}>{previo ? 'Guardar cambios' : 'Crear recurrente'}</Text>
-      </Pressable>
       {previo && (
-        <Pressable onPress={onBorrar} style={{ padding: 16, alignItems: 'center' }}>
-          <Text style={{ color: c.gasto }}>Borrar recurrente</Text>
+        <Pressable onPress={onBorrar} style={{ padding: 16, marginTop: 10, alignItems: 'center' }}>
+          <Text style={{ color: c.gasto, fontWeight: '600' }}>Borrar recurrente</Text>
         </Pressable>
       )}
     </ScrollView>
+    <BarraAccion>
+      <Boton titulo={previo ? 'Guardar cambios' : 'Crear recurrente'} icono="check" color={color} onPress={onGuardar} />
+    </BarraAccion>
+    </PantallaTeclado>
   );
 }

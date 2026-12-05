@@ -5,9 +5,9 @@ import { avisar, confirmar } from '../src/alerta';
 import { type Planificado, sugerirEmparejamientos } from '../src/planificados';
 import { calcularQuedaria } from '../src/proyeccion';
 import { type ItemAgenda, saldosAl, saldosPorCuenta, useAgenda, useConversor, useFinanzas, useMovimientosMes, useReservas } from '../src/store';
-import { c, catInfo, radio, suave } from '../src/theme';
+import { c, catInfo } from '../src/theme';
 import type { Moneda } from '../src/types';
-import { BarraAccion, Boton, Card, centrado, MAX_FORM, MesSelector, PantallaTeclado, s, Segmentado, tap, Tip, Titulo, Vacio } from '../src/ui';
+import { BarraAccion, Boton, Card, centrado, ChipAccion, CuadroIcono, DatoHero, Encabezado, GrupoLista, Hero, MAX_FORM, MesSelector, PantallaTeclado, s, Segmentado, tap, Tip, Titulo, Vacio } from '../src/ui';
 import { etiquetaMes, fechaCorta, hoyYmd, mesActual, money, ymdMenos } from '../src/util';
 import { Icono } from '../src/iconos';
 
@@ -24,32 +24,34 @@ const cuando = (fecha: string) => {
 const abrirNuevo = () => { tap(); router.push({ pathname: '/nuevo', params: { plan: '1' } }); };
 const abrirPlan = (p: Planificado) => { tap(); router.push({ pathname: '/nuevo', params: { planId: p.id } }); };
 const textoCuota = (x: { cuotasCumplidas?: number | null; cuotasTotales?: number | null }) => (x.cuotasTotales ? ` · Cuota ${x.cuotasCumplidas ? `${x.cuotasCumplidas} de ` : 'de '}${x.cuotasTotales}` : '');
-const Accion = ({ t, color = c.muted, fuerte, onPress }: { t: string; color?: string; fuerte?: boolean; onPress: () => void }) => (
-  <Pressable onPress={onPress} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color, fontWeight: fuerte ? '700' : '400' }}>{t}</Text></Pressable>
-);
+const Accion = ChipAccion;
 const Basura = ({ onPress }: { onPress: () => void }) => (
-  <Pressable onPress={onPress} accessibilityLabel="Borrar"><View style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Icono nombre="basura" color={c.gasto} size={18} /></View></Pressable>
+  <Pressable onPress={onPress} accessibilityLabel="Borrar"><View style={{ minWidth: 40, minHeight: 36, alignItems: 'center', justifyContent: 'center' }}><Icono nombre="basura" color={c.gasto} size={18} /></View></Pressable>
 );
+// Fila de la lista: ícono de la categoría, concepto, cuándo y monto; las acciones van debajo como pastillas.
+const filaEstilo = (primero: boolean) => ({ paddingVertical: 12, paddingHorizontal: 14, borderTopWidth: primero ? 0 : 1, borderTopColor: c.border });
+const accionesEstilo = { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10, marginLeft: 54, alignItems: 'center' } as const;
 
-const Item = ({ p }: { p: Planificado }) => {
+const Item = ({ p, primero = false }: { p: Planificado; primero?: boolean }) => {
   const { cumplirPlanificado, borrarPlanificado, guardarPlanificado, deshacerCumplido } = useFinanzas();
   const borrar = async () => { if (await confirmar('¿Borrar?', `"${p.concepto}" se elimina de lo planificado.`, 'Borrar')) borrarPlanificado(p.id); };
   const mov = useFinanzas((st) => (p.movimientoId ? Object.values(st.porAnio).flat().find((m) => m.id === p.movimientoId) : undefined));
   const atrasado = p.estado === 'pendiente' && diasHasta(p.fecha) < 0;
   return (
-    <View style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border }}>
+    <View style={filaEstilo(primero)}>
       <Pressable onPress={() => abrirPlan(p)} style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.titulo} numberOfLines={1}>{p.concepto}</Text>
+        <CuadroIcono icono={catInfo(p.categoria).icono ?? 'tag'} color={p.estado === 'cancelado' ? c.muted : catInfo(p.categoria).color} />
+        <View style={{ flex: 1, marginLeft: 12, minWidth: 0 }}>
+          <Text style={[s.titulo, p.estado === 'cancelado' && { color: c.muted }]} numberOfLines={1}>{p.concepto}</Text>
           <Text style={[s.sub, atrasado && { color: c.aviso }]}>
             {p.estado === 'pendiente' ? `${atrasado ? 'Todavía no llegó · ' : ''}${cuando(p.fecha)} · ${fechaCorta(p.fecha)}` : `${p.estado === 'cumplido' ? 'Se cumplió' : 'No se cumplió'} · ${fechaCorta(p.fecha)}`}
             {p.metodo ? ` · ${p.metodo}` : ''}{textoCuota(p)}
           </Text>
         </View>
-        <Text style={{ color: p.valor > 0 ? c.ingreso : c.gasto, fontWeight: '700' }}>{money(p.valor, p.moneda)}</Text>
+        <Text style={{ color: p.valor > 0 ? c.ingreso : c.gasto, fontWeight: '700', marginLeft: 8 }}>{money(p.valor, p.moneda)}</Text>
       </Pressable>
       {p.estado === 'cumplido' && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, marginTop: 4 }}>
+        <View style={accionesEstilo}>
           {mov && <Accion t="Ver movimiento ›" color={c.accent} fuerte onPress={() => { tap(); router.push({ pathname: '/nuevo', params: { id: mov.id, fecha: mov.fecha } }); }} />}
           <Accion t="No se cumplió" color={c.aviso} onPress={async () => {
             const aviso = mov ? `Se borra el movimiento "${mov.concepto}" y "${p.concepto}" queda como no cumplido.` : `"${p.concepto}" queda como no cumplido.`;
@@ -65,14 +67,14 @@ const Item = ({ p }: { p: Planificado }) => {
         </View>
       )}
       {p.estado === 'cancelado' && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, marginTop: 4, alignItems: 'center' }}>
+        <View style={accionesEstilo}>
           <Accion t="Se cumplió" color={c.accent} fuerte onPress={() => { tap(true); cumplirPlanificado(p.id); }} />
           <Accion t="Volver a pendiente" onPress={() => { tap(); guardarPlanificado({ ...p, estado: 'pendiente' }); }} />
           <Basura onPress={borrar} />
         </View>
       )}
       {p.estado === 'pendiente' && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, marginTop: 4, alignItems: 'center' }}>
+        <View style={accionesEstilo}>
           <Accion t="Se cumplió" color={c.accent} fuerte onPress={() => { tap(true); cumplirPlanificado(p.id); }} />
           <Accion t="No se cumplió" color={c.aviso} onPress={() => { tap(); guardarPlanificado({ ...p, estado: 'cancelado' }); }} />
           <Basura onPress={borrar} />
@@ -83,7 +85,7 @@ const Item = ({ p }: { p: Planificado }) => {
 };
 
 // Lo que no es un planificado cargado acá: una suscripción o un movimiento con fecha futura. Se edita en su propia pantalla.
-const ItemOtro = ({ i }: { i: ItemAgenda }) => {
+const ItemOtro = ({ i, primero = false }: { i: ItemAgenda; primero?: boolean }) => {
   const { guardar, eliminar, guardarPlanificado, cargarRecurrenteAhora, omitirRecurrente } = useFinanzas();
   const atrasado = i.estado === 'pendiente' && diasHasta(i.fecha) < 0;
   const m = i.movimiento;
@@ -112,18 +114,19 @@ const ItemOtro = ({ i }: { i: ItemAgenda }) => {
   };
   const puedeCumplir = !!m || (i.origen === 'recurrente' && i.fecha.slice(0, 7) === mesActual());
   return (
-    <View style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border }}>
+    <View style={filaEstilo(primero)}>
       <Pressable onPress={abrir} style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View style={{ flex: 1 }}>
+        <CuadroIcono icono={i.origen === 'recurrente' ? 'repetir' : catInfo(m?.categoria ?? '').icono ?? 'calendario'} color={i.origen === 'recurrente' ? c.aviso : catInfo(m?.categoria ?? '').color} />
+        <View style={{ flex: 1, marginLeft: 12, minWidth: 0 }}>
           <Text style={s.titulo} numberOfLines={1}>{i.concepto}</Text>
-          <Text style={[s.sub, atrasado && { color: c.aviso }]}>
+          <Text style={[s.sub, atrasado && { color: c.aviso }]} numberOfLines={2}>
             {i.estado === 'cumplido' ? `${i.valor > 0 ? 'Cobrado' : 'Pagado'}` : `${atrasado ? 'Todavía no llegó · ' : ''}${cuando(i.fecha)}`} · {fechaCorta(i.fecha)} · {i.origen === 'recurrente' ? 'Recurrente' : m?.tipo === 'Ahorro' ? 'Ahorro programado' : 'Movimiento con fecha futura'}{m ? textoCuota(m) : ''}
           </Text>
         </View>
-        <Text style={{ color: i.valor > 0 ? c.ingreso : c.gasto, fontWeight: '700' }}>{money(i.valor, i.moneda)}</Text>
+        <Text style={{ color: i.valor > 0 ? c.ingreso : c.gasto, fontWeight: '700', marginLeft: 8 }}>{money(i.valor, i.moneda)}</Text>
       </Pressable>
       {i.estado === 'pendiente' && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, marginTop: 4 }}>
+        <View style={accionesEstilo}>
           {puedeCumplir && <Accion t="Se cumplió" color={c.accent} fuerte onPress={seCumplio} />}
           <Accion t={i.origen === 'recurrente' ? 'No se cumplió esta vez' : 'No se cumplió'} color={c.aviso} onPress={noSeCumplio} />
         </View>
@@ -197,27 +200,33 @@ export default function Planificados() {
 
   return (
     <PantallaTeclado>
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+    <Encabezado titulo="Planificados" sub="Lo que esperás cobrar o pagar" atras ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       <MesSelector />
       <View style={{ padding: 16, paddingTop: 4, ...centrado(MAX_FORM) }}>
-        <Tip id="planificados-ayuda" emoji="🗓️">
-          Anotá lo que esperás cobrar o pagar. No cuenta en tus saldos ni estadísticas hasta que ocurre: cuando llega el movimiento real (por notificación, Mercado Pago, extracto o a mano) se marca solo como cumplido. Tocá uno para editarlo y marcá si se cumplió o no.
-        </Tip>
-        <>
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-              <View style={{ flex: 1, backgroundColor: suave(c.ingreso), borderRadius: radio.l, padding: 14 }}>
-                <Text style={{ color: c.muted, fontSize: 13 }}>Por cobrar</Text>
-                <Text style={{ color: c.ingreso, fontSize: 20, fontWeight: '700', marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{$(entra)}</Text>
-              </View>
-              <View style={{ flex: 1, backgroundColor: suave(c.gasto), borderRadius: radio.l, padding: 14 }}>
-                <Text style={{ color: c.muted, fontSize: 13 }}>Por pagar</Text>
-                <Text style={{ color: c.gasto, fontSize: 20, fontWeight: '700', marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{$(-sale)}</Text>
-              </View>
+        {/* Mes actual: la misma cuenta de "te quedaría" del Inicio; otros meses: lo pendiente por cobrar y pagar */}
+        {esMesActual ? (
+          <Hero etiqueta="Te quedaría a fin de mes" valor={$(quedaria.queda)} color={quedaria.queda < 0 ? c.gasto : c.text}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <DatoHero etiqueta="Tenés hoy" valor={$(quedaria.libreHoy)} />
+              <DatoHero etiqueta="Cobrás" valor={`+${$(quedaria.porCobrar)}`} color={c.ingreso} />
+              <DatoHero etiqueta="Pagás" valor={`−${$(quedaria.porPagar)}`} color={c.gasto} derecha />
             </View>
+          </Hero>
+        ) : (
+          <Hero etiqueta={`Pendiente en ${etiquetaMes(mes)}`} valor={$(entra + sale)} color={entra + sale < 0 ? c.gasto : c.text}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <DatoHero etiqueta="Por cobrar" valor={$(entra)} color={c.ingreso} />
+              <DatoHero etiqueta="Por pagar" valor={$(-sale)} color={c.gasto} derecha />
+            </View>
+          </Hero>
+        )}
+        <Tip id="planificados-ayuda" emoji="🗓️">No cuenta en tus saldos hasta que pasa. Cuando llega el movimiento real se marca solo como cumplido.</Tip>
+        <>
             {(gastado > 0 || planGasto > 0) && (
               <Card>
-                <Titulo t={`Gastos de ${etiquetaMes(mes)}`} sub="Lo que ya gastaste y lo que tenés planificado, por categoría" />
-                <Segmentado opciones={VISTAS} valor={vistaGastos} onChange={setVistaGastos} color={c.gasto} />
+                <Titulo t={`Gastos de ${etiquetaMes(mes)}`} sub="Ya gastado y planificado, por categoría" />
+                <Segmentado opciones={VISTAS} valor={vistaGastos} onChange={setVistaGastos} />
                 <Text style={{ color: c.muted, fontSize: 13, marginTop: 12 }}>{vistaGastos === 'hoy' ? 'Gastado hasta hoy' : vistaGastos === 'plan' ? 'Falta pagar (planificado)' : 'Total del mes si se cumple todo'}</Text>
                 <Text style={{ color: c.text, fontSize: 28, fontWeight: '700', letterSpacing: -0.5 }}>{$(vistaGastos === 'hoy' ? gastado : vistaGastos === 'plan' ? planGasto : gastado + planGasto)}</Text>
                 <View style={{ marginTop: 12, gap: 12 }}>
@@ -229,11 +238,11 @@ export default function Planificados() {
                     return (
                       <View key={x.nombre}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                          <Icono nombre={i.icono ?? 'tag'} color={i.color} size={18} />
+                          <CuadroIcono icono={i.icono ?? 'tag'} color={i.color} size={30} />
                           <Text style={{ color: c.text, flex: 1 }} numberOfLines={1}>{x.nombre}</Text>
                           <Text style={{ color: c.text, fontWeight: '700' }}>{$(valorCat(x))}</Text>
                         </View>
-                        <View style={{ flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: c.border }}>
+                        <View style={{ flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', backgroundColor: c.border }}>
                           <View style={{ width: `${(hecho / maxCat) * 100}%`, backgroundColor: i.color }} />
                           <View style={{ width: `${(plan / maxCat) * 100}%`, backgroundColor: i.color, opacity: 0.4 }} />
                         </View>
@@ -247,26 +256,12 @@ export default function Planificados() {
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: c.text, opacity: 0.4 }} /><Text style={{ color: c.muted, fontSize: 12 }}>Planificado</Text></View>
                   </View>
                 )}
-                {esMesActual && (
-                  <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: c.border, gap: 6 }}>
-                    {([['Tenés hoy para gastar', $(quedaria.libreHoy), c.text], ['+ Falta cobrar', $(quedaria.porCobrar), c.ingreso], ['− Falta pagar', $(quedaria.porPagar), c.gasto]] as const).map(([t, v, col]) => (
-                      <View key={t} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                        <Text style={{ color: c.muted }}>{t}</Text>
-                        <Text style={{ color: col, fontWeight: '600' }}>{v}</Text>
-                      </View>
-                    ))}
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, backgroundColor: suave(quedaria.queda < 0 ? c.gasto : c.ingreso), borderRadius: radio.m, paddingVertical: 10, paddingHorizontal: 12 }}>
-                      <Text style={{ color: c.text, fontWeight: '600' }}>Te quedaría</Text>
-                      <Text style={{ color: quedaria.queda < 0 ? c.gasto : c.ingreso, fontWeight: '800', fontSize: 18 }}>{$(quedaria.queda)}</Text>
-                    </View>
-                  </View>
-                )}
               </Card>
             )}
         </>
         {parecidos.length > 0 && (
           <Card>
-            <Titulo t={`¿Llegó lo que esperabas? (${parecidos.length})`} sub="Llegó un movimiento parecido a algo planificado, pero no tan seguro como para marcarlo solo. Confirmalo y, si querés, cambiale el nombre." />
+            <Titulo t={`¿Llegó lo que esperabas? (${parecidos.length})`} sub="Llegó algo parecido. Confirmalo y, si querés, cambiale el nombre." />
             {parecidos.map(({ plan, mov }) => {
               const k = `${plan.id}|${mov.id}`;
               return (
@@ -274,17 +269,17 @@ export default function Planificados() {
                   <Text style={s.sub}>Esperabas: {plan.concepto} · {money(plan.valor, plan.moneda)} · {fechaCorta(plan.fecha)}</Text>
                   <Text style={s.titulo} numberOfLines={1}>Llegó: {mov.concepto} · {money(mov.valor, mov.moneda)} · {fechaCorta(mov.fecha)}</Text>
                   <TextInput
-                    style={{ backgroundColor: c.card2, color: c.text, borderRadius: 10, padding: 10, fontSize: 15, marginTop: 8 }}
+                    style={{ backgroundColor: c.card2, color: c.text, borderRadius: 12, padding: 10, fontSize: 15, marginTop: 8 }}
                     placeholder="Nombre" placeholderTextColor={c.muted} value={nombres[k] ?? plan.concepto} onChangeText={(x) => setNombres((n) => ({ ...n, [k]: x }))}
                   />
-                  <View style={{ flexDirection: 'row', gap: 18, marginTop: 8 }}>
-                    <Pressable onPress={async () => {
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                    <ChipAccion t="Sí, es este" color={c.accent} fuerte onPress={async () => {
                       tap(true);
                       if (!(await cumplirPlanificadoCon(plan.id, mov.id))) return avisar('Ese movimiento todavía no se subió a la nube: probá de nuevo en unos segundos.');
                       const nombre = (nombres[k] ?? plan.concepto).trim();
                       if (nombre !== mov.concepto || (!mov.categoria && plan.categoria)) await guardar({ ...mov, concepto: nombre || mov.concepto, categoria: mov.categoria || plan.categoria, categoria2: mov.categoria2 || plan.categoria2 });
-                    }}><Text style={{ color: c.accent, fontWeight: '700' }}>Sí, es este</Text></Pressable>
-                    <Pressable onPress={() => { tap(); descartarTransferencia(`emp|${plan.id}|${mov.id}`); }}><Text style={{ color: c.muted }}>No</Text></Pressable>
+                    }} />
+                    <ChipAccion t="No" onPress={() => { tap(); descartarTransferencia(`emp|${plan.id}|${mov.id}`); }} />
                   </View>
                 </View>
               );
@@ -292,24 +287,23 @@ export default function Planificados() {
           </Card>
         )}
         {ahorros.length > 0 && (
-          <Card>
-            <Titulo t={`Ahorros programados de ${etiquetaMes(mes)}`} sub={`Por ahorrar ${money(porAhorrar, vista)}. No es un gasto: se suma a lo que tenés ahorrado cuando llega la fecha.`} />
-            {ahorros.map((i) => <ItemOtro key={i.id} i={i} />)}
-          </Card>
+          <GrupoLista titulo="Ahorros programados" total={money(porAhorrar, vista)}>
+            {ahorros.map((i, n) => <ItemOtro key={i.id} i={i} primero={!n} />)}
+          </GrupoLista>
         )}
         {pendientes.length === 0 && (
-          <Vacio icono="calendario" color={c.transferencia} titulo="Nada pendiente este mes" texto={ahorros.length ? 'Solo tenés ahorros programados.' : 'Anotá un cobro o un pago que esperás y te aviso cuánto te quedaría.'} />
+          <Vacio icono="calendario" color={c.transferencia} titulo="Nada pendiente este mes" texto={ahorros.length ? 'Solo tenés ahorros programados.' : 'Anotá un cobro o un pago y te digo cuánto te quedaría.'} />
         )}
-        {pendientes.length > 0 && <Card>
-          <Titulo t={`Pendientes de ${etiquetaMes(mes)}`} sub={`${pendientes.length} ${pendientes.length === 1 ? 'movimiento' : 'movimientos'} por cumplirse`} />
-          {pendientes.map((i) => (i.plan ? <Item key={i.id} p={i.plan} /> : <ItemOtro key={i.id} i={i} />))}
-        </Card>}
+        {pendientes.length > 0 && (
+          <GrupoLista titulo="Pendientes" total={`${pendientes.length}`}>
+            {pendientes.map((i, n) => (i.plan ? <Item key={i.id} p={i.plan} primero={!n} /> : <ItemOtro key={i.id} i={i} primero={!n} />))}
+          </GrupoLista>
+        )}
         {cerrados.length + cancelados.length > 0 && (
-          <Card>
-            <Titulo t="Cumplidos y no cumplidos" sub={etiquetaMes(mes)} />
-            {cerrados.map((i) => (i.plan ? <Item key={i.id} p={i.plan} /> : <ItemOtro key={i.id} i={i} />))}
-            {cancelados.map((p) => <Item key={p.id} p={p} />)}
-          </Card>
+          <GrupoLista titulo="Cumplidos y no cumplidos" total={`${cerrados.length + cancelados.length}`}>
+            {cerrados.map((i, n) => (i.plan ? <Item key={i.id} p={i.plan} primero={!n} /> : <ItemOtro key={i.id} i={i} primero={!n} />))}
+            {cancelados.map((p, n) => <Item key={p.id} p={p} primero={!cerrados.length && !n} />)}
+          </GrupoLista>
         )}
       </View>
     </ScrollView>

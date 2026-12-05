@@ -4,8 +4,8 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { mensajeError } from '../src/alerta';
 import { entrarConGoogle, urlDeRegreso } from '../src/auth';
 import { useFinanzas } from '../src/store';
-import { c } from '../src/theme';
-import { centrado, tap } from '../src/ui';
+import { c, suave } from '../src/theme';
+import { centrado, Degradado, tap } from '../src/ui';
 import { Icono } from '../src/iconos';
 
 // Pantalla de entrada: sin sesión no se ve nada más (ver el guard en _layout.tsx).
@@ -29,34 +29,41 @@ export default function Login() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg, justifyContent: 'center', padding: 24 }}>
+      <Degradado />
       <View style={centrado(420)}>
-        <View style={{ alignItems: 'center' }}><Icono nombre="billetera" color={c.accent} size={64} grosor={1.6} /></View>
-        <Text style={{ color: c.text, fontSize: 34, fontWeight: '800', textAlign: 'center', marginTop: 8 }}>Yuro</Text>
-        <Text style={{ color: c.muted, fontSize: 15, textAlign: 'center', marginTop: 8, marginBottom: 36, lineHeight: 22 }}>
-          Tus gastos, ingresos y ahorros en un solo lugar. Entrá para ver tus datos en cualquier dispositivo.
+        {/* Ícono de la app en un cuadrado con el degradado rosa/violeta */}
+        <View style={{ alignItems: 'center' }}>
+          <View style={{ width: 88, height: 88, borderRadius: 28, overflow: 'hidden', backgroundColor: c.card, borderWidth: 1, borderColor: suave(c.accent, '55'), alignItems: 'center', justifyContent: 'center' }}>
+            <Degradado />
+            <Icono nombre="billetera" color={c.accent} size={44} grosor={1.8} />
+          </View>
+        </View>
+        <Text style={{ color: c.text, fontSize: 38, fontWeight: '800', textAlign: 'center', marginTop: 16, letterSpacing: -1 }}>Yuro</Text>
+        <Text style={{ color: c.muted, fontSize: 16, textAlign: 'center', marginTop: 8, marginBottom: 36, lineHeight: 23 }}>
+          Tus gastos, ingresos y ahorros en un solo lugar.
         </Text>
 
         <Pressable
           onPress={entrar}
           disabled={trabajando}
-          style={{ backgroundColor: c.accent, padding: 16, borderRadius: 16, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', opacity: trabajando ? 0.7 : 1 }}
+          style={{ backgroundColor: c.accent, minHeight: 56, borderRadius: 18, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', opacity: trabajando ? 0.7 : 1 }}
         >
           {trabajando && <ActivityIndicator color={c.sobre} style={{ marginRight: 10 }} />}
           <Text style={{ color: c.sobre, fontWeight: '700', fontSize: 16 }}>{trabajando ? 'Abriendo Google…' : 'Continuar con Google'}</Text>
         </Pressable>
 
-        <Pressable onPress={() => { tap(); setModoLocal(true); }} disabled={trabajando} style={{ padding: 14, borderRadius: 16, alignItems: 'center', marginTop: 10, borderWidth: 1, borderColor: c.border }}>
+        <Pressable onPress={() => { tap(); setModoLocal(true); }} disabled={trabajando} style={{ minHeight: 54, justifyContent: 'center', borderRadius: 18, alignItems: 'center', marginTop: 10, borderWidth: 1, borderColor: c.border, backgroundColor: c.card }}>
           <Text style={{ color: c.text, fontWeight: '600', fontSize: 15 }}>Continuar sin cuenta</Text>
         </Pressable>
         <Text style={{ color: c.muted, fontSize: 12, textAlign: 'center', marginTop: 8, lineHeight: 17 }}>
-          Sin cuenta tus datos se guardan solo en este teléfono. Podés crear una más tarde desde Ajustes y pasar todo a la nube.
+          Sin cuenta, todo queda en este teléfono. Podés pasarlo a la nube después, desde Ajustes.
         </Text>
 
         {!!(error || errorDeRuta) && <Text style={{ color: c.gasto, marginTop: 14, textAlign: 'center', lineHeight: 19 }}>{error || errorDeRuta}</Text>}
         {__DEV__ && <Text selectable style={{ color: c.muted, fontSize: 11, textAlign: 'center', marginTop: 14 }}>Dirección de regreso (debe estar en Supabase → Redirect URLs):{'\n'}{urlDeRegreso()}</Text>}
 
         <Text style={{ color: c.muted, fontSize: 12, textAlign: 'center', marginTop: 28, lineHeight: 18 }}>
-          Solo usamos tu cuenta de Google para identificarte. Tus datos son privados: nadie más puede verlos.
+          Google solo sirve para identificarte. Tus datos son privados.
         </Text>
       </View>
     </View>

@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { BarrasMeses, Dona, type Porcion } from '../../src/charts';
 import { useConversor, useFinanzas } from '../../src/store';
-import { c, catInfo, metInfo } from '../../src/theme';
-import { Barra, Card, Chip, Columnas, SelectorMoneda, Tip, Titulo, centrado, s } from '../../src/ui';
+import { c, catInfo, metInfo, suave } from '../../src/theme';
+import { Barra, Card, Chip, Columnas, DatoHero, Encabezado, Hero, SelectorMoneda, Tip, Titulo, centrado } from '../../src/ui';
 import { MESES, etiquetaMes, money, pct, yaPaso } from '../../src/util';
 import { Icono, iconoMetodo } from '../../src/iconos';
 
@@ -61,38 +61,23 @@ export default function Estadisticas() {
   const totalCatsIng = catsIng.reduce((a, x) => a + x[1], 0);
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado() }} refreshControl={<RefreshControl refreshing={sincronizando} onRefresh={sincronizar} tintColor={c.text} />}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <Text style={{ color: c.text, fontSize: 22, fontWeight: '800' }}>Año {anio}</Text>
-        <SelectorMoneda valor={vista} onChange={setMonedaVista} chico />
-      </View>
-
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <Encabezado titulo="Análisis" sub={`Tu año ${anio} de un vistazo`} derecha={<SelectorMoneda valor={vista} onChange={setMonedaVista} chico />} />
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado() }} refreshControl={<RefreshControl refreshing={sincronizando} onRefresh={sincronizar} tintColor={c.text} />}>
       <Columnas izq={<>
-      <Card>
-        <View style={{ flexDirection: 'row' }}>
-          {[
-            { t: 'Ingresos', v: d.tot.ingresos, col: c.ingreso },
-            { t: 'Gastos', v: d.tot.gastos, col: c.gasto },
-            { t: 'Ahorro', v: d.tot.ahorro, col: c.ahorro },
-          ].map((x) => (
-            <View key={x.t} style={{ flex: 1 }}>
-              <Text style={s.h}>{x.t}</Text>
-              <Text style={{ color: x.col, fontWeight: '800' }} numberOfLines={1} adjustsFontSizeToFit>{$(x.v)}</Text>
-            </View>
-          ))}
+      <Hero etiqueta={`Resultado de ${anio}`} valor={$(d.tot.ingresos - d.tot.gastos - d.tot.ahorro)} color={d.tot.ingresos - d.tot.gastos - d.tot.ahorro < 0 ? c.gasto : c.text}
+        nota={d.tot.ingresos > 0 ? `Ahorraste el ${pct(d.tot.ahorro, d.tot.ingresos)}% de tus ingresos${d.conDatos.length ? ` · gasto promedio ${$(d.tot.gastos / d.conDatos.length)}/mes` : ''}` : undefined}>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <DatoHero etiqueta="Ingresos" valor={$(d.tot.ingresos)} color={c.ingreso} />
+          <DatoHero etiqueta="Gastos" valor={$(d.tot.gastos)} color={c.gasto} />
+          <DatoHero etiqueta="Ahorro" valor={$(d.tot.ahorro)} color={c.ahorro} derecha />
         </View>
-        {d.tot.ingresos > 0 && (
-          <Text style={{ color: c.muted, marginTop: 10 }}>
-            Tasa de ahorro del año: <Text style={{ color: c.ahorro, fontWeight: '700' }}>{pct(d.tot.ahorro, d.tot.ingresos)}%</Text>
-            {d.conDatos.length > 0 && <> · gasto promedio por mes: <Text style={{ color: c.text, fontWeight: '700' }}>{$(d.tot.gastos / d.conDatos.length)}</Text></>}
-          </Text>
-        )}
-      </Card>
+      </Hero>
 
       <Card>
         <Titulo t="Mes a mes" sub="Verde: ingresos · Rojo: gastos. Tocá un mes para verlo." />
         <BarrasMeses data={d.meses} sel={mes} onSel={setMes} moneda={vista} />
-        <View style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, marginTop: 12 }}>
+        <View style={{ backgroundColor: c.card2, borderRadius: 14, padding: 12, marginTop: 12 }}>
           <Text style={{ color: c.text, fontWeight: '700', marginBottom: 6 }}>{etiquetaMes(mes)}</Text>
           <Text style={{ color: c.muted }}>Ingresos <Text style={{ color: c.ingreso }}>{$(sel.ingresos)}</Text></Text>
           <Text style={{ color: c.muted }}>Gastos <Text style={{ color: c.gasto }}>{$(sel.gastos)}</Text></Text>
@@ -120,14 +105,14 @@ export default function Estadisticas() {
         {cats.length === 0 && <Text style={{ color: c.muted }}>Sin gastos</Text>}
         {cats.map(([cat, v], i) => (
           <View key={cat} style={{ marginTop: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-              <Text style={{ color: c.muted, width: 22 }}>{i + 1}.</Text>
-              <View style={{ marginRight: 8 }}><Icono nombre={catInfo(cat).icono ?? 'tag'} color={catInfo(cat).color} size={18} /></View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={{ color: c.muted, width: 20, fontSize: 12 }}>{i + 1}</Text>
+              <View style={{ marginRight: 10, width: 34, height: 34, borderRadius: 12, backgroundColor: suave(catInfo(cat).color, '26'), alignItems: 'center', justifyContent: 'center' }}><Icono nombre={catInfo(cat).icono ?? 'tag'} color={catInfo(cat).color} size={18} /></View>
               <Text style={{ color: c.text, flex: 1 }}>{cat}</Text>
               <Text style={{ color: c.muted, marginRight: 8 }}>{pct(v, totalCats)}%</Text>
               <Text style={{ color: c.text, fontWeight: '700' }}>{$(v)}</Text>
             </View>
-            <Barra valor={pct(v, cats[0][1])} color={catInfo(cat).color} alto={6} />
+            <Barra valor={pct(v, cats[0][1])} color={catInfo(cat).color} alto={10} />
           </View>
         ))}
       </Card>
@@ -137,14 +122,14 @@ export default function Estadisticas() {
         {catsIng.length === 0 && <Text style={{ color: c.muted }}>Sin ingresos</Text>}
         {catsIng.map(([cat, v], i) => (
           <View key={cat} style={{ marginTop: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-              <Text style={{ color: c.muted, width: 22 }}>{i + 1}.</Text>
-              <View style={{ marginRight: 8 }}><Icono nombre={catInfo(cat).icono ?? 'tag'} color={catInfo(cat).color} size={18} /></View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={{ color: c.muted, width: 20, fontSize: 12 }}>{i + 1}</Text>
+              <View style={{ marginRight: 10, width: 34, height: 34, borderRadius: 12, backgroundColor: suave(catInfo(cat).color, '26'), alignItems: 'center', justifyContent: 'center' }}><Icono nombre={catInfo(cat).icono ?? 'tag'} color={catInfo(cat).color} size={18} /></View>
               <Text style={{ color: c.text, flex: 1 }}>{cat}</Text>
               <Text style={{ color: c.muted, marginRight: 8 }}>{pct(v, totalCatsIng)}%</Text>
               <Text style={{ color: c.ingreso, fontWeight: '700' }}>{$(v)}</Text>
             </View>
-            <Barra valor={pct(v, catsIng[0][1])} color={catInfo(cat).color} alto={6} />
+            <Barra valor={pct(v, catsIng[0][1])} color={catInfo(cat).color} alto={10} />
           </View>
         ))}
       </Card>
@@ -166,5 +151,6 @@ export default function Estadisticas() {
       </Card>
       </>} />
     </ScrollView>
+    </View>
   );
 }

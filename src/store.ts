@@ -11,8 +11,9 @@ import { type EstadoReserva, estadosReservas, type Reserva } from './reservas';
 import { ajustesParaConservarSaldos, fueraDelMes, problemasDeDatos } from './mantenimiento';
 import { calcularAgenda, type ItemAgenda, recurrenteOmitido } from './agenda';
 import { type Frecuencia, faltaCargar, fechasDelMes } from './recurrentes';
+import { aTransferencia, type Entrante } from './entrantes';
 import { type DepositoReserva, detectarDepositosReserva, detectarTransferencias, type ParTransferencia } from './transferencias';
-import { type Cuenta, proveedorDe, tipoSugerido } from './proveedores';
+import { type Cuenta, type ProveedorPropio, proveedorDe, tipoSugerido } from './proveedores';
 import { sheets } from './sheets';
 import { CATEGORIAS, CATEGORIAS2, claveCategoria, type EstiloCategoria, setEstilosCategoria } from './theme';
 import { MONEDAS, type Moneda, type Movimiento } from './types';
@@ -63,6 +64,11 @@ interface State {
   versionScript: number | null; // versión de Code.gs publicada (null = todavía no se sabe)
   presupuestos: Record<string, Presupuesto>; // tope mensual de gasto por categoría
   tipsOcultos: string[];
+  accesos: string[] | null; // accesos directos del Inicio, en orden (null = los de siempre)
+  setAccesos: (ids: string[] | null) => void;
+  proveedoresPropios: ProveedorPropio[]; // bancos y billeteras que agregaste con "Otro"
+  guardarProveedorPropio: (p: Omit<ProveedorPropio, 'id'> & { id?: string }) => string;
+  borrarProveedorPropio: (id: string) => void;
   catExtra: PorNivel; // categorías que agregaste a mano
   catOcultas: PorNivel; // categorías borradas (no se ofrecen más; los movimientos viejos las conservan)
   catEstilos: Record<string, EstiloCategoria>; // ícono y color elegidos por categoría (se guardan en este dispositivo)
@@ -96,6 +102,9 @@ interface State {
   deshacerCumplido: (id: string) => Promise<void>; // "todavía no se cumplió": borra el movimiento y el planificado vuelve a pendiente // vincula solo los que ya llegaron (notificación, Mercado Pago, extracto, a mano)
   transferenciasDescartadas: string[]; // pares que dijiste "no es una transferencia" (solo en este dispositivo)
   descartarTransferencia: (clave: string) => void;
+  entrantes: Entrante[]; // plata que entró desde otra cuenta tuya, esperando que digas de cuál (solo en este dispositivo)
+  entranteFoco: string | null; // el que abriste desde la notificación: se pregunta primero (no se guarda)
+  responderEntrante: (movId: string, origenId: string | null) => Promise<void>; // con origen pasa a Transferencia; null = "es un ingreso"
   convertirEnDeposito: (d: DepositoReserva) => Promise<void>; // un "gasto de reserva" pasa a ser una transferencia hacia esa reserva
   convertirEnTransferencia: (par: ParTransferencia) => Promise<void>; // reemplaza el gasto y el ingreso por una sola transferencia
   deudas: Deuda[]; // lo que debés y lo que te deben
@@ -187,17 +196,27 @@ const cuentaDe = async (m: Movimiento): Promise<string | null> => {
 // Lo que vive en tablas aparte de los movimientos. Cada una se baja por separado y, si falla, conserva lo anterior.
 const bajarExtras = async () => {
   const s = useFinanzas.getState();
-  const [cuentas, planificados, deudas, reservas, reglas] = await Promise.all([
+  const [cuentas, planificados, deudas, reservas, reglas, remotos] = await Promise.all([
     opcional('las cuentas', () => nube.listarCuentas(), s.cuentas),
     opcional('los planificados', () => nube.listarPlanificados(), s.planificados),
     opcional('las deudas', () => nube.listarDeudas(), s.deudas),
     opcional('las reservas', () => nube.listarReservas(), s.reservas),
     opcional('las reglas', () => nube.listarReglas(), s.reglas),
+    opcional('tus bancos y billeteras propios', () => nube.listarProveedoresPropios(), null),
   ]);
+  // Bancos/billeteras de "Otro": se juntan los de la nube con los que solo están en el teléfono (creados antes de la
+  // migración o sin sesión) y esos se suben. Sin la tabla (null) se conservan los del teléfono.
+  let proveedoresPropios = s.proveedoresPropios;
+  if (remotos) {
+    const soloAca = s.proveedoresPropios.filter((p) => !remotos.some((r) => r.id === p.id || r.nombre.toLowerCase() === p.nombre.toLowerCase()));
+    const subir = soloAca.map((p) => (esUuid(p.id) ? p : { ...p, id: nuevoId() }));
+    if (subir.length) nube.guardarProveedoresPropios(subir).catch((e) => console.warn(`No se pudieron subir tus billeteras: ${e instanceof Error ? e.message : e}`));
+    proveedoresPropios = [...remotos, ...subir];
+  }
   // Si la nube no trae las cuotas (falta la migración), se conservan las del teléfono
   const locales = new Map(s.planificados.map((p) => [p.id, p]));
   const conCuotas = planificados.map((p) => (p.cuotasTotales !== undefined ? p : { ...p, cuotasCumplidas: locales.get(p.id)?.cuotasCumplidas ?? null, cuotasTotales: locales.get(p.id)?.cuotasTotales ?? null }));
-  return { cuentas, planificados: conCuotas, deudas, reservas, reglas };
+  return { cuentas, planificados: conCuotas, deudas, reservas, reglas, proveedoresPropios };
 };
 
 export const useFinanzas = create<State>()(
@@ -309,6 +328,15 @@ export const useFinanzas = create<State>()(
       },
       transferenciasDescartadas: [],
       descartarTransferencia: (clave) => set((s) => ({ transferenciasDescartadas: [...s.transferenciasDescartadas, clave] })),
+      entrantes: [],
+      entranteFoco: null,
+      responderEntrante: async (movId, origenId) => {
+        set((s) => ({ entrantes: s.entrantes.filter((e) => e.movId !== movId), entranteFoco: s.entranteFoco === movId ? null : s.entranteFoco }));
+        const m = Object.values(get().porAnio).flat().find((x) => x.id === movId);
+        const origen = get().cuentas.find((x) => x.id === origenId);
+        if (!m || !origen) return;
+        await get().guardar(aTransferencia(m, origen, get().cuentas.find((x) => x.id === m.cuentaId)));
+      },
       convertirEnDeposito: async ({ mov: m, origen, destino }) => {
         if (get().url && !get().nubeUid) return; // la hoja de Google no tiene tipo Transferencia
         // Se edita el mismo movimiento (mismo id): borrar y crear otro con el mismo id de Mercado Pago choca con el índice único de la nube
@@ -418,6 +446,8 @@ export const useFinanzas = create<State>()(
       metaAhorro: null,
       setMetaAhorro: (metaAhorro) => set({ metaAhorro }),
       tipsOcultos: [],
+      accesos: null,
+      proveedoresPropios: [],
       catExtra: { cat: [], cat2: [] },
       catOcultas: { cat: [], cat2: ['YUSARI'] },
       catEstilos: {},
@@ -571,6 +601,19 @@ export const useFinanzas = create<State>()(
         }
       },
       ocultarTip: (id) => set((s) => ({ tipsOcultos: [...s.tipsOcultos, id] })),
+      setAccesos: (ids) => set({ accesos: ids }),
+      guardarProveedorPropio: (p) => {
+        const id = p.id ?? nuevoId();
+        const nuevo = { ...p, nombre: p.nombre.trim(), id };
+        set((s) => ({ proveedoresPropios: [...s.proveedoresPropios.filter((x) => x.id !== id), nuevo] }));
+        // En la nube es opcional: si falta la migración queda solo en el teléfono, sin mostrar error
+        if (get().nubeUid) nube.guardarProveedoresPropios([nuevo]).catch((e) => console.warn(`No se pudo subir ${nuevo.nombre}: ${e instanceof Error ? e.message : e}`));
+        return id;
+      },
+      borrarProveedorPropio: (id) => {
+        set((s) => ({ proveedoresPropios: s.proveedoresPropios.filter((x) => x.id !== id) }));
+        if (get().nubeUid) nube.borrarProveedorPropio(id).catch((e) => console.warn(`No se pudo borrar en la nube: ${e instanceof Error ? e.message : e}`));
+      },
       mostrarTips: () => set({ tipsOcultos: [] }),
 
       setConfig: (url, token) => set({ url: url.trim(), token: token.trim() }),
@@ -662,7 +705,7 @@ export const useFinanzas = create<State>()(
         set({
           porAnio: {}, pendientes: [], recienGenerados: [], cuentas: [], planificados: [], deudas: [], reservas: [], reglas: [], recurrentes: [], presupuestos: {},
           saldosIniciales: {}, ahorrosIniciales: {}, catExtra: { cat: [], cat2: [] }, catOcultas: { cat: [], cat2: ['YUSARI'] }, catEstilos: {}, metaAhorro: null,
-          sugerenciasIA: [], iaVistos: [], transferenciasDescartadas: [], cotizaciones: { USD: 0, USDT: 0, fecha: null }, cotizHist: {},
+          sugerenciasIA: [], iaVistos: [], transferenciasDescartadas: [], entrantes: [], cotizaciones: { USD: 0, USDT: 0, fecha: null }, cotizHist: {},
           // Con hoja de Google, la hoja es la fuente de verdad y no se toca: se fuerza a bajarla entera de nuevo
           ultimaSync: null, error: null,
         });
@@ -740,9 +783,9 @@ export const useFinanzas = create<State>()(
         for (const m of todos) (nuevo[m.fecha.slice(0, 4)] ??= []).push(m);
         const ajustes = subirLocal ? null : await nube.bajarAjustes();
         const extras = await bajarExtras();
-        const { cuentas, planificados, deudas, reservas, reglas } = extras;
+        const { cuentas, planificados, deudas, reservas, reglas, proveedoresPropios } = extras;
         aplicandoRemoto = true;
-        set({ ...ajustes, cuentas, planificados, deudas, reservas, reglas, nubeUid: uid, porAnio: nuevo, pendientes: [], error: null, ultimaSync: new Date().toISOString() });
+        set({ ...ajustes, cuentas, planificados, deudas, reservas, reglas, proveedoresPropios, nubeUid: uid, porAnio: nuevo, pendientes: [], error: null, ultimaSync: new Date().toISOString() });
         aplicandoRemoto = false;
       },
 
@@ -865,7 +908,7 @@ export const useFinanzas = create<State>()(
       },
       partialize: (s) => ({
         nubeUid: s.nubeUid, modoLocal: s.modoLocal, url: s.url, token: s.token, porAnio: s.porAnio, pendientes: s.pendientes, ultimaSync: s.ultimaSync, versionScript: s.versionScript,
-        catEstilos: s.catEstilos, presupuestos: s.presupuestos, recurrentes: s.recurrentes, recienGenerados: s.recienGenerados, saldosIniciales: s.saldosIniciales, ahorrosIniciales: s.ahorrosIniciales, cuentas: s.cuentas, planificados: s.planificados, deudas: s.deudas, reservas: s.reservas, reglas: s.reglas, iaActiva: s.iaActiva, iaProveedor: s.iaProveedor, iaUrl: s.iaUrl, iaModelo: s.iaModelo, sugerenciasIA: s.sugerenciasIA, iaVistos: s.iaVistos, transferenciasDescartadas: s.transferenciasDescartadas, metaAhorro: s.metaAhorro, tipsOcultos: s.tipsOcultos, catExtra: s.catExtra, catOcultas: s.catOcultas, monedaVista: s.monedaVista, fuenteUsd: s.fuenteUsd, cotizaciones: s.cotizaciones, cotizHist: s.cotizHist,
+        catEstilos: s.catEstilos, presupuestos: s.presupuestos, recurrentes: s.recurrentes, recienGenerados: s.recienGenerados, saldosIniciales: s.saldosIniciales, ahorrosIniciales: s.ahorrosIniciales, cuentas: s.cuentas, planificados: s.planificados, deudas: s.deudas, reservas: s.reservas, reglas: s.reglas, iaActiva: s.iaActiva, iaProveedor: s.iaProveedor, iaUrl: s.iaUrl, iaModelo: s.iaModelo, sugerenciasIA: s.sugerenciasIA, iaVistos: s.iaVistos, transferenciasDescartadas: s.transferenciasDescartadas, entrantes: s.entrantes, metaAhorro: s.metaAhorro, tipsOcultos: s.tipsOcultos, accesos: s.accesos, proveedoresPropios: s.proveedoresPropios, catExtra: s.catExtra, catOcultas: s.catOcultas, monedaVista: s.monedaVista, fuenteUsd: s.fuenteUsd, cotizaciones: s.cotizaciones, cotizHist: s.cotizHist,
       }),
     },
   ),

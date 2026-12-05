@@ -16,6 +16,10 @@ export const TIPOS_CUENTA: { t: TipoCuenta; label: string }[] = [
   { t: 'investment', label: 'Inversión' },
 ];
 
+// Banco o billetera que agregaste vos con "Otro" (ej. YoY). Se guarda en el teléfono; la cuenta se reconoce por el nombre.
+// leerAvisos: sus notificaciones también se leen (se escucha por el nombre de la app).
+export type ProveedorPropio = { id: string; nombre: string; tipo: TipoCuenta; color: string; leerAvisos: boolean };
+
 export const PROVEEDORES: Proveedor[] = [
   { id: 'efectivo', nombre: 'Efectivo', tipo: 'cash', emoji: '💵', alias: ['efectivo', 'cash'] },
   { id: 'mercadopago', nombre: 'Mercado Pago', tipo: 'wallet', emoji: '📱', alias: ['mercado pago', 'mercadopago', 'mp'] },

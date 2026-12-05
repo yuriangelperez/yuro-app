@@ -5,9 +5,8 @@ import { avisar } from '../src/alerta';
 import { type Recurrente, useConversor, useFinanzas } from '../src/store';
 import { c } from '../src/theme';
 import { descripcion, faltaCargar, proxima, tieneMovimiento, vecesPorMes } from '../src/recurrentes';
-import { Avatar, Card, centrado, MAX_FORM, s, tap, Tip, Titulo } from '../src/ui';
+import { Avatar, BarraAccion, Boton, centrado, ChipAccion, DatoHero, Encabezado, GrupoLista, Hero, MAX_FORM, s, tap, Tip, Vacio } from '../src/ui';
 import { diasDelMes, fechaCorta, hoyYmd, mesActual, money } from '../src/util';
-import { Icono } from '../src/iconos';
 
 // Estado de este mes: ya cargado, o en qué día se carga
 const estado = (r: Recurrente, movsMes: { tipo: string; concepto: string }[]) => {
@@ -24,27 +23,27 @@ const estado = (r: Recurrente, movsMes: { tipo: string; concepto: string }[]) =>
   return { t: faltan <= 0 ? 'Se carga al abrir la app' : faltan === 1 ? 'Se carga mañana' : `Se carga el día ${dia} (en ${faltan} días)`, col: c.aviso };
 };
 
-const Fila = ({ r, movsMes }: { r: Recurrente; movsMes: { tipo: string; concepto: string }[] }) => {
+const Fila = ({ r, movsMes, primero }: { r: Recurrente; movsMes: { tipo: string; concepto: string }[]; primero: boolean }) => {
   const e = estado(r, movsMes);
   const cargarAhora = useFinanzas((st) => st.cargarRecurrenteAhora);
   const sinCargar = r.activo && !tieneMovimiento(r, movsMes);
   return (
     <Pressable
       onPress={() => { tap(); router.push({ pathname: '/recurrente', params: { id: r.id } }); }}
-      style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border, opacity: r.activo ? 1 : 0.5 }}
+      style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14, borderTopWidth: primero ? 0 : 1, borderTopColor: c.border, opacity: r.activo ? 1 : 0.5 }}
     >
-      <Avatar categoria={r.categoria || (r.tipo === 'Ahorro' ? 'Ahorro' : '')} size={38} />
-      <View style={{ flex: 1, marginLeft: 10 }}>
+      <Avatar categoria={r.categoria || (r.tipo === 'Ahorro' ? 'Ahorro' : '')} metodo={r.metodo} tipo={r.tipo} size={42} />
+      <View style={{ flex: 1, marginLeft: 12, minWidth: 0 }}>
         <Text style={s.titulo} numberOfLines={1}>{r.concepto}</Text>
-        <Text style={s.sub}>{descripcion(r)} · {r.metodo}</Text>
-        <Text style={{ color: e.col, fontSize: 12, marginTop: 2 }}>{e.t}</Text>
+        <Text style={s.sub} numberOfLines={1}>{descripcion(r)} · {r.metodo}</Text>
+        <Text style={{ color: e.col, fontSize: 12, marginTop: 2, fontWeight: '600' }}>{e.t}</Text>
         {sinCargar && (
-          <Pressable onPress={async () => { tap(true); if (await cargarAhora(r.id)) avisar(`Cargado: ${r.concepto}.`); }} hitSlop={8} style={{ alignSelf: 'flex-start', marginTop: 6, backgroundColor: c.accent + '26', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 }}>
-            <Text style={{ color: c.accent, fontWeight: '700', fontSize: 12 }}>＋ Cargar ahora</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', marginTop: 8 }}>
+            <ChipAccion t="Cargar ahora" icono="mas" color={c.accent} fuerte onPress={async () => { tap(true); if (await cargarAhora(r.id)) avisar(`Cargado: ${r.concepto}.`); }} />
+          </View>
         )}
       </View>
-      <Text style={{ color: r.tipo === 'Ingreso' ? c.ingreso : r.tipo === 'Ahorro' ? c.ahorro : c.gasto, fontWeight: '700' }}>{money(r.valor, r.moneda)}</Text>
+      <Text style={{ color: r.tipo === 'Ingreso' ? c.ingreso : r.tipo === 'Ahorro' ? c.ahorro : c.gasto, fontWeight: '700', marginLeft: 8 }}>{money(r.valor, r.moneda)}</Text>
     </Pressable>
   );
 };
@@ -69,54 +68,45 @@ export default function Recurrentes() {
   const ordenar = (a: Recurrente, b: Recurrente) => a.dia - b.dia;
 
   return (
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }}>
-      <Tip id="recurrentes" emoji="🔁">
-        Lo que se repite (sueldo, suscripciones, alquiler, o algo semanal o quincenal) se carga solo el día que toque. Si un mes cambia el monto, editá ese movimiento como cualquier otro.
-      </Tip>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <Encabezado titulo="Recurrentes" sub="Lo que se carga solo cada mes" atras ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado(MAX_FORM) }}>
+      {activos.length > 0 && (
+        <Hero etiqueta="Te queda por mes, fijo" valor={money(ingresos - gastos - ahorro, vista)} color={ingresos - gastos - ahorro < 0 ? c.gasto : c.text}
+          nota={ingresos > 0 && gastos > 0 ? `Tus gastos fijos se llevan el ${Math.round((gastos / ingresos) * 100)}% de tus ingresos fijos` : undefined}>
+          <View style={{ flexDirection: 'row' }}>
+            <DatoHero etiqueta="Entra" valor={money(ingresos, vista)} color={c.ingreso} />
+            <DatoHero etiqueta="Sale" valor={money(gastos + ahorro, vista)} color={c.gasto} derecha />
+          </View>
+        </Hero>
+      )}
 
       {faltan.length > 0 && (
-        <Pressable onPress={async () => { tap(true); const n = await recargarRecurrentes(); avisar(n ? `Listo: se cargaron ${n} recurrentes de este mes.` : 'No había nada para cargar.'); }} style={{ backgroundColor: c.accent, borderRadius: 12, padding: 14, alignItems: 'center', marginBottom: 12 }}>
-          <Text style={{ color: c.sobre, fontWeight: '800' }}>↻ Cargar los {faltan.length} que faltan este mes</Text>
-        </Pressable>
+        <View style={{ flexDirection: 'row', marginBottom: 14 }}>
+          <ChipAccion t={`Cargar los ${faltan.length} que faltan este mes`} icono="repetir" color={c.accent} fuerte onPress={async () => { tap(true); const n = await recargarRecurrentes(); avisar(n ? `Listo: se cargaron ${n} recurrentes de este mes.` : 'No había nada para cargar.'); }} />
+        </View>
       )}
 
-      {activos.length > 0 && (
-        <Card>
-          <Text style={s.h}>Por mes, fijo</Text>
-          <View style={{ flexDirection: 'row', marginTop: 4 }}>
-            <View style={{ flex: 1 }}><Text style={s.sub}>Entra</Text><Text style={{ color: c.ingreso, fontWeight: '800' }}>{money(ingresos, vista)}</Text></View>
-            <View style={{ flex: 1 }}><Text style={s.sub}>Sale</Text><Text style={{ color: c.gasto, fontWeight: '800' }}>{money(gastos + ahorro, vista)}</Text></View>
-            <View style={{ flex: 1 }}><Text style={s.sub}>Te queda</Text><Text style={{ color: ingresos - gastos - ahorro < 0 ? c.gasto : c.text, fontWeight: '800' }}>{money(ingresos - gastos - ahorro, vista)}</Text></View>
-          </View>
-          {ingresos > 0 && gastos > 0 && (
-            <Text style={[s.sub, { marginTop: 8 }]}>Tus gastos fijos se llevan el {Math.round((gastos / ingresos) * 100)}% de tus ingresos fijos.</Text>
-          )}
-        </Card>
-      )}
+      <Tip id="recurrentes" emoji="🔁">Se cargan solos el día que toca. Si un mes cambia el monto, editá ese movimiento.</Tip>
 
       {grupos.map(({ t, titulo }) => {
         const lista = recurrentes.filter((r) => r.tipo === t).sort(ordenar);
         if (!lista.length) return null;
+        const suma = lista.filter((r) => r.activo).reduce((a, r) => a + Math.abs(conv(r.valor, r.moneda)) * vecesPorMes(r), 0);
         return (
-          <Card key={t}>
-            <Titulo t={titulo} />
-            {lista.map((r) => <Fila key={r.id} r={r} movsMes={movsMes} />)}
-          </Card>
+          <GrupoLista key={t} titulo={titulo} total={`${money(suma, vista)}/mes`}>
+            {lista.map((r, i) => <Fila key={r.id} r={r} movsMes={movsMes} primero={!i} />)}
+          </GrupoLista>
         );
       })}
 
       {recurrentes.length === 0 && (
-        <View style={{ alignItems: 'center', marginVertical: 30 }}>
-          <Icono nombre="repetir" color={c.muted} size={44} />
-          <Text style={{ color: c.text, fontWeight: '700', marginTop: 8 }}>Todavía no tenés recurrentes</Text>
-          <Text style={{ color: c.muted, textAlign: 'center', marginTop: 4 }}>Creá uno acá o, al cargar un movimiento, activá “Repetir todos los meses”.</Text>
-        </View>
+        <Vacio icono="repetir" color={c.aviso} titulo="Todavía no tenés recurrentes" texto="Creá uno o, al cargar un movimiento, activá “Repetir todos los meses”." />
       )}
-
-      <Pressable onPress={() => { tap(); router.push('/recurrente'); }} style={{ backgroundColor: c.accent, padding: 16, borderRadius: 14, alignItems: 'center' }}>
-        <Text style={{ color: c.sobre, fontWeight: '800' }}>+ Nuevo recurrente</Text>
-      </Pressable>
-      <Text style={[s.sub, { textAlign: 'center', marginTop: 10 }]}>Se guardan en este teléfono.</Text>
     </ScrollView>
+    <BarraAccion>
+      <Boton titulo="Nuevo recurrente" icono="mas" onPress={() => { tap(); router.push('/recurrente'); }} />
+    </BarraAccion>
+    </View>
   );
 }

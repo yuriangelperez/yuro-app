@@ -3,11 +3,12 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { type Saldo, saldosAl, useFinanzas } from '../src/store';
 import { c } from '../src/theme';
 import { MONEDAS, type Moneda } from '../src/types';
-import { centrado, MAX_FORM, s, tap, Tip } from '../src/ui';
+import { centrado, CuadroIcono, DatoHero, Encabezado, MAX_FORM, PantallaTeclado, s, tap, Tip } from '../src/ui';
 import { mesActual, money, parseMonto } from '../src/util';
 
 const NOMBRE: Record<Moneda, string> = { ARS: 'Pesos', USD: 'Dólares', USDT: 'USDT' };
-const input = { flex: 1, backgroundColor: c.card2, color: c.text, borderRadius: 10, padding: 10, fontSize: 16 } as const;
+const ICONO: Record<Moneda, { i: string; col: string }> = { ARS: { i: 'billetera', col: c.ingreso }, USD: { i: '💵', col: c.transferencia }, USDT: { i: '🪙', col: c.ahorro } };
+const input = { flex: 1, minWidth: 0, backgroundColor: c.card2, color: c.text, borderRadius: 12, padding: 10, fontSize: 16 } as const;
 
 // Campo + botón Guardar (también guarda con "listo" en el teclado) y un aviso de confirmación.
 const Ajuste = ({ titulo, placeholder, onGuardar }: { titulo: string; placeholder: string; onGuardar: (n: number) => string }) => {
@@ -34,7 +35,7 @@ const Ajuste = ({ titulo, placeholder, onGuardar }: { titulo: string; placeholde
           onChangeText={(t) => { setTexto(t); setAviso(null); }}
           onSubmitEditing={guardar}
         />
-        <Pressable onPress={guardar} disabled={!texto} style={{ backgroundColor: texto ? c.accent : c.border, borderRadius: 10, paddingHorizontal: 16, justifyContent: 'center' }}>
+        <Pressable onPress={guardar} disabled={!texto} style={{ backgroundColor: texto ? c.accent : c.border, borderRadius: 999, paddingHorizontal: 18, justifyContent: 'center' }}>
           <Text style={{ color: texto ? c.sobre : c.muted, fontWeight: '700' }}>Guardar</Text>
         </Pressable>
       </View>
@@ -55,17 +56,21 @@ const Fila = ({ anio, base }: { anio: string; base: Saldo }) => {
   const $ = (n: number) => money(n, moneda);
 
   return (
-    <View style={[s.card, { marginBottom: 10 }]}>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
-        <Text style={s.titulo}>{NOMBRE[moneda]}</Text>
-        <Text style={{ color: c.text, fontWeight: '800', fontSize: 18 }}>{$(total)}</Text>
+    <View style={s.card}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <CuadroIcono icono={ICONO[moneda].i} color={ICONO[moneda].col} />
+        <View style={{ flex: 1, marginLeft: 12 }}>
+          <Text style={s.sub}>{NOMBRE[moneda]}</Text>
+          <Text style={{ color: total < 0 ? c.gasto : c.text, fontWeight: '800', fontSize: 24, letterSpacing: -0.5 }} numberOfLines={1} adjustsFontSizeToFit>{$(total)}</Text>
+        </View>
       </View>
-      <Text style={[s.sub, { marginTop: 4 }]}>
-        Disponible {$(total - ahorrado)} · Ahorrado {$(ahorrado)}
-      </Text>
+      <View style={{ flexDirection: 'row', backgroundColor: c.card2, borderRadius: 14, padding: 12, marginTop: 12 }}>
+        <DatoHero etiqueta="Disponible" valor={$(total - ahorrado)} />
+        <DatoHero etiqueta="Ahorrado" valor={$(ahorrado)} color={c.ahorro} derecha />
+      </View>
 
       <Ajuste
-        titulo="¿Cuánto tenés en total hoy? (disponible + ahorrado)"
+        titulo="¿Cuánto tenés en total hoy?"
         placeholder={$(total)}
         onGuardar={(n) => {
           setSaldoInicial(anio, moneda, Math.round((n - base.total) * 100) / 100);
@@ -96,11 +101,12 @@ export default function Saldos() {
   }, [porAnio, saldosIniciales, ahorrosIniciales, anio]);
 
   return (
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
-      <Tip id="saldos-ayuda" emoji="🧮">
-        Tu hoja registra lo que entra y sale, pero no cuánto tenías antes ni si usaste ahorros. Decime cuánto tenés hoy y cuánto de eso está ahorrado, y la app sigue sumando desde ahí. Se guarda en este teléfono.
-      </Tip>
+    <PantallaTeclado>
+    <Encabezado titulo="Tu dinero por moneda" sub="Decí cuánto tenés hoy y Yuro sigue desde ahí" atras ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
+      <Tip id="saldos-ayuda" emoji="🧮">Los movimientos no dicen cuánto tenías antes. Cargá tu total y lo ahorrado de hoy, y la app suma desde ahí.</Tip>
       {MONEDAS.map((m) => <Fila key={m} anio={anio} base={base.find((x) => x.moneda === m)!} />)}
     </ScrollView>
+    </PantallaTeclado>
   );
 }

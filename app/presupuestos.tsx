@@ -3,11 +3,11 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { convertir, useCategorias, useFinanzas, useMovimientosMes } from '../src/store';
 import { c, catInfo } from '../src/theme';
 import type { Moneda } from '../src/types';
-import { Avatar, Barra, centrado, MAX_FORM, Pastilla, s, SelectorMoneda, tap, Tip } from '../src/ui';
+import { Avatar, BarraProgreso, centrado, DatoHero, Encabezado, GrupoLista, Hero, MAX_FORM, s, SelectorMoneda, tap, Tip } from '../src/ui';
 import { etiquetaMes, money, parseMonto, pct, yaPaso } from '../src/util';
 
 // Una fila por categoría: si tiene tope muestra el avance; al tocarla se abre el editor (el tope se guarda al escribir).
-const Fila = ({ cat, gastadoArs }: { cat: string; gastadoArs: number }) => {
+const Fila = ({ cat, gastadoArs, ultimo }: { cat: string; gastadoArs: number; ultimo?: boolean }) => {
   const actual = useFinanzas((st) => st.presupuestos[cat]);
   const cot = useFinanzas((st) => st.cotizaciones);
   const setPresupuesto = useFinanzas((st) => st.setPresupuesto);
@@ -25,22 +25,31 @@ const Fila = ({ cat, gastadoArs }: { cat: string; gastadoArs: number }) => {
   const color = p >= 100 ? c.gasto : p >= 80 ? c.aviso : i.color;
 
   return (
-    <View style={{ paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: c.border }}>
+    <View style={{ paddingVertical: 14, paddingHorizontal: 14, borderBottomWidth: ultimo ? 0 : 1, borderBottomColor: c.border }}>
       <Pressable onPress={() => { tap(); setAbierto(!abierto); }} style={{ flexDirection: 'row', alignItems: 'center' }}>
         <Avatar categoria={cat} size={40} />
         <View style={{ flex: 1, marginLeft: 12 }}>
           <Text style={s.titulo}>{cat}</Text>
-          <Text style={s.sub}>{actual ? `${money(gastado, moneda)} de ${money(actual.monto, moneda)}` : `Gastaste ${money(gastado, moneda)} · sin tope`}</Text>
+          <Text style={s.sub}>{actual ? (p >= 100 ? `Te pasaste ${money(gastado - actual.monto, moneda)}` : `Te quedan ${money(actual.monto - gastado, moneda)}`) : 'Sin tope'}</Text>
         </View>
-        {actual ? <Pastilla texto={`${p}%`} positivo={p < 80} /> : <Text style={{ color: c.accent, fontWeight: '600', fontSize: 13 }}>＋ Tope</Text>}
+        {actual ? (
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={{ color: c.text, fontWeight: '700', fontSize: 15 }}>{money(gastado, moneda)}</Text>
+            <Text style={{ color: c.muted, fontSize: 12, marginTop: 2 }}>de {money(actual.monto, moneda)}</Text>
+          </View>
+        ) : (
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={{ color: c.text, fontWeight: '700', fontSize: 15 }}>{money(gastado, moneda)}</Text>
+            <Text style={{ color: c.accent, fontWeight: '600', fontSize: 12, marginTop: 2 }}>＋ Tope</Text>
+          </View>
+        )}
       </Pressable>
-      {actual && <View style={{ marginTop: 10 }}><Barra valor={p} color={color} alto={6} /></View>}
-      {actual && p >= 80 && <Text style={{ color, fontSize: 12, marginTop: 6 }}>{p >= 100 ? `Te pasaste por ${money(gastado - actual.monto, moneda)}` : `Te quedan ${money(actual.monto - gastado, moneda)}`}</Text>}
+      {actual && <BarraProgreso valor={p} color={color} />}
       {abierto && (
         <View style={{ marginTop: 12 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <TextInput
-              style={{ flex: 1, backgroundColor: c.card2, color: c.text, borderRadius: 10, padding: 10, fontSize: 16 }}
+              style={{ flex: 1, backgroundColor: c.card2, color: c.text, borderRadius: 12, padding: 10, fontSize: 16 }}
               placeholder="Monto máximo por mes"
               placeholderTextColor={c.muted}
               keyboardType="decimal-pad"
@@ -77,28 +86,32 @@ export default function Presupuestos() {
   const gastadoConTope = conTope.reduce((a, x) => a + (gastado[x] ?? 0), 0);
 
   return (
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
-      <Tip id="presupuestos" emoji="🎯">
-        Un presupuesto es el máximo que querés gastar por mes en una categoría. Empezá por las 2 o 3 donde más gastás. La barra se pone amarilla al 80% y roja al pasarte.
-      </Tip>
-      <View style={{ marginBottom: 16 }}>
-        <Text style={s.h}>Presupuestado en {etiquetaMes(mes)}</Text>
-        <Text style={s.big}>{money(topeTotal, 'ARS')}</Text>
-        <View style={{ marginTop: 10 }}><Barra valor={pct(gastadoConTope, topeTotal || 1)} color={gastadoConTope > topeTotal ? c.gasto : c.ingreso} alto={8} /></View>
-        <Text style={[s.sub, { marginTop: 6 }]}>{topeTotal ? `Llevás gastado ${money(gastadoConTope, 'ARS')} en las categorías con tope` : 'Todavía no definiste ningún tope'}</Text>
-      </View>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <Encabezado titulo="Presupuestos" sub={`Tus topes de ${etiquetaMes(mes)}`} atras ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
+      {topeTotal ? (
+        <Hero etiqueta="Te queda para gastar" valor={money(topeTotal - gastadoConTope, 'ARS')} color={gastadoConTope > topeTotal ? c.gasto : c.text}>
+          <View style={{ flexDirection: 'row' }}>
+            <DatoHero etiqueta="Gastado" valor={money(gastadoConTope, 'ARS')} />
+            <DatoHero etiqueta="Presupuestado" valor={money(topeTotal, 'ARS')} derecha />
+          </View>
+          <BarraProgreso valor={pct(gastadoConTope, topeTotal)} color={gastadoConTope > topeTotal ? c.gasto : gastadoConTope >= topeTotal * 0.8 ? c.aviso : c.ingreso} />
+        </Hero>
+      ) : (
+        <Hero etiqueta="Todavía no tenés topes" valor="Poné tu primer tope" nota="Tocá una categoría de abajo y escribí cuánto querés gastar por mes." />
+      )}
+      <Tip id="presupuestos" emoji="🎯">Empezá por las 2 o 3 categorías donde más gastás. Al 80% se pone amarilla; al pasarte, roja.</Tip>
       {conTope.length > 0 && (
-        <>
-          <Text style={[s.h, { marginLeft: 4, marginBottom: 8 }]}>Con tope</Text>
-          <View style={{ backgroundColor: c.card, borderRadius: 16, overflow: 'hidden', marginBottom: 16 }}>{conTope.map((cat) => <Fila key={cat} cat={cat} gastadoArs={gastado[cat] ?? 0} />)}</View>
-        </>
+        <GrupoLista titulo="Con tope" total={`${conTope.length}`}>
+          {conTope.map((cat, i) => <Fila key={cat} cat={cat} gastadoArs={gastado[cat] ?? 0} ultimo={i === conTope.length - 1} />)}
+        </GrupoLista>
       )}
       {sinTope.length > 0 && (
-        <>
-          <Text style={[s.h, { marginLeft: 4, marginBottom: 8 }]}>Sin tope · tocá una para ponerle</Text>
-          <View style={{ backgroundColor: c.card, borderRadius: 16, overflow: 'hidden' }}>{sinTope.map((cat) => <Fila key={cat} cat={cat} gastadoArs={gastado[cat] ?? 0} />)}</View>
-        </>
+        <GrupoLista titulo="Sin tope" total="Tocá para ponerle">
+          {sinTope.map((cat, i) => <Fila key={cat} cat={cat} gastadoArs={gastado[cat] ?? 0} ultimo={i === sinTope.length - 1} />)}
+        </GrupoLista>
       )}
     </ScrollView>
+    </View>
   );
 }

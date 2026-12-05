@@ -1,4 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Para la notificación propia de Yuro que pregunta de qué cuenta vino la plata (Android 13+ la pide al usuario) -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Para mostrar el cartel de Android "¿Permitir que Yuro funcione en segundo plano?" en vez de mandarte a buscar en Batería -->
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+  <!-- Para que el teléfono no se duerma mientras la tarea en segundo plano guarda el aviso -->
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
   <application>
     <!-- Servicio que Android le da a la app cuando el usuario activa "Acceso a notificaciones" -->
     <service
@@ -10,5 +16,7 @@
         <action android:name="android.service.notification.NotificationListenerService" />
       </intent-filter>
     </service>
+    <!-- Tarea JS en segundo plano que procesa los avisos con la app cerrada -->
+    <service android:name="expo.modules.yuronotificaciones.TareaAvisosService" android:exported="false" />
   </application>
 </manifest>

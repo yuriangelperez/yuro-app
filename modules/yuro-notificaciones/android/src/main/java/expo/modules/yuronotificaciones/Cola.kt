@@ -11,6 +11,8 @@ object Cola {
   private const val COLA = "cola"
   private const val PALABRAS = "palabras"
   private const val MAXIMO = 500
+  const val CONECTADO = "conectado"
+  const val DESCONECTADO = "desconectado"
 
   private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -33,6 +35,25 @@ object Cola {
     cola.put(item)
     val recortada = if (cola.length() > MAXIMO) JSONArray((cola.length() - MAXIMO until cola.length()).map { cola.get(it) }) else cola
     prefs(ctx).edit().putString(COLA, recortada.toString()).apply()
+  }
+
+  fun marcar(ctx: Context, clave: String) {
+    prefs(ctx).edit().putLong(clave, System.currentTimeMillis()).apply()
+  }
+
+  // Cualquier notificación que Android le pasó al servicio (de la lista o no)
+  @Synchronized
+  fun vista(ctx: Context, paquete: String) {
+    val p = prefs(ctx)
+    p.edit().putLong("vista", System.currentTimeMillis()).putString("vistaPaquete", paquete).putInt("vistas", p.getInt("vistas", 0) + 1).apply()
+  }
+
+  fun estado(ctx: Context): String {
+    val p = prefs(ctx)
+    return JSONObject()
+      .put("conectado", p.getLong(CONECTADO, 0)).put("desconectado", p.getLong(DESCONECTADO, 0))
+      .put("vista", p.getLong("vista", 0)).put("vistaPaquete", p.getString("vistaPaquete", "")).put("vistas", p.getInt("vistas", 0))
+      .toString()
   }
 
   @Synchronized

@@ -1,11 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { Link, router } from 'expo-router';
-import { Children, Fragment, type ReactElement, isValidElement, useEffect, useRef, useState } from 'react';
-import { Animated, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, RadialGradient, Rect as RectSvg, Stop } from 'react-native-svg';
+import { Children, Fragment, type ReactElement, isValidElement, useEffect, useId, useRef, useState } from 'react';
+import { type TextStyle, Animated, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { type Nivel, useFinanzas } from './store';
-import { c, catInfo, PALETA, suave, TOQUE } from './theme';
-import { Icono, ICONOS_CATEGORIA, iconoDe, type NombreIcono } from './iconos';
+import { c, catInfo, metInfo, PALETA, radio, suave, TOQUE } from './theme';
+import { Icono, ICONOS_CATEGORIA, iconoDe, iconoMetodo, type NombreIcono } from './iconos';
 import { MONEDAS, type Moneda, type Movimiento } from './types';
 import { diasDelMes, etiquetaMes, fechaCorta, hoyYmd, MESES, money, sumaMes } from './util';
 
@@ -41,6 +43,250 @@ export const Columnas = ({ izq, der }: { izq: React.ReactNode; der: React.ReactN
   );
 };
 
+// ---- Piezas del rediseño: encabezado, hero, listas agrupadas, progreso, formularios ----
+
+// Fondo del hero: brillo rosa arriba a la derecha y violeta abajo, sobre el color de tarjeta.
+// En Android el SVG con width/height "100%" dentro de una capa absoluta no tomaba el tamaño de la tarjeta (quedaba un
+// rectángulo cortado): se mide la capa (absoluteFill, sin tamaños propios) y el SVG se dibuja en píxeles con esa medida.
+// Así cubre los 4 bordes aunque la tarjeta cambie de alto. Ids únicos por si hay más de uno en pantalla.
+export const Degradado = () => {
+  const [t, setT] = useState({ w: 0, h: 0 });
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const { w, h } = t;
+  const r = Math.max(w, h);
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill} onLayout={(e) => { const { width, height } = e.nativeEvent.layout; if (Math.abs(width - w) > 0.5 || Math.abs(height - h) > 0.5) setT({ w: width, h: height }); }}>
+      {w > 0 && h > 0 && (
+        <Svg width={w} height={h}>
+          <Defs>
+            <RadialGradient id={`rosa${id}`} cx={w} cy={0} r={r * 0.95} fx={w} fy={0} gradientUnits="userSpaceOnUse">
+              <Stop offset="0" stopColor={c.accent} stopOpacity={0.3} />
+              <Stop offset="1" stopColor={c.accent} stopOpacity={0} />
+            </RadialGradient>
+            <RadialGradient id={`violeta${id}`} cx={0} cy={h} r={r * 0.85} fx={0} fy={h} gradientUnits="userSpaceOnUse">
+              <Stop offset="0" stopColor={c.ia} stopOpacity={0.24} />
+              <Stop offset="1" stopColor={c.ia} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          <RectSvg x={0} y={0} width={w} height={h} fill={`url(#rosa${id})`} />
+          <RectSvg x={0} y={0} width={w} height={h} fill={`url(#violeta${id})`} />
+        </Svg>
+      )}
+    </View>
+  );
+};
+
+// Relleno rosa → violeta (el del botón "+"), medido igual que Degradado para que cubra cualquier tamaño.
+export const DegradadoLineal = () => {
+  const [t, setT] = useState({ w: 0, h: 0 });
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill} onLayout={(e) => { const { width, height } = e.nativeEvent.layout; if (Math.abs(width - t.w) > 0.5 || Math.abs(height - t.h) > 0.5) setT({ w: width, h: height }); }}>
+      {t.w > 0 && t.h > 0 && (
+        <Svg width={t.w} height={t.h}>
+          <Defs>
+            <LinearGradient id={`lin${id}`} x1={0} y1={0} x2={t.w} y2={t.h} gradientUnits="userSpaceOnUse">
+              <Stop offset="0" stopColor={c.accent} />
+              <Stop offset="1" stopColor={c.ia} />
+            </LinearGradient>
+          </Defs>
+          <RectSvg x={0} y={0} width={t.w} height={t.h} fill={`url(#lin${id})`} />
+        </Svg>
+      )}
+    </View>
+  );
+};
+
+// Encabezado grande de pantalla (reemplaza la barra del sistema): volver, título, una línea de ayuda y una acción a la derecha.
+// atras: true = volver a la pantalla anterior; una ruta = ir ahí (ej. pestañas que en el celu se abren desde "Más").
+export const Encabezado = ({ titulo, sub, atras, derecha, ancho = MAX }: { titulo: string; sub?: string; atras?: boolean | string; derecha?: React.ReactNode; ancho?: number }) => {
+  const arriba = useSafeAreaInsets().top;
+  const volver = () => { tap(); if (typeof atras === 'string') router.navigate(atras as never); else if (router.canGoBack()) router.back(); else router.navigate('/'); };
+  return (
+    <View style={{ paddingTop: arriba + 14, paddingHorizontal: 16, paddingBottom: 10, ...centrado(ancho) }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        {!!atras && (
+          <Pressable onPress={volver} hitSlop={8} accessibilityRole="button" accessibilityLabel="Volver"
+            style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: c.card, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center' }}>
+            <Icono nombre="atras" color={c.text} size={22} />
+          </Pressable>
+        )}
+        <Text style={{ color: c.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.6, flex: 1 }} numberOfLines={1} adjustsFontSizeToFit>{titulo}</Text>
+        {derecha}
+      </View>
+      {!!sub && <Text style={{ color: c.muted, fontSize: 14, lineHeight: 19, marginTop: 6 }} numberOfLines={2}>{sub}</Text>}
+    </View>
+  );
+};
+
+// Monto como en las capturas: el signo de moneda chico y gris, la parte entera grande y los centavos atenuados.
+// Recibe el texto ya formateado con money(); si no es un monto (ej. "Poné tu primer tope") lo muestra tal cual.
+const PARTES_MONTO = /^([-−+]?)(\$|US\$|₮)\s?([\d.]+)(,\d+)?$/;
+export const Cifra = ({ texto, size = 40, color = c.text, peso = '800' }: { texto: string; size?: number; color?: string; peso?: '600' | '700' | '800' }) => {
+  const p = PARTES_MONTO.exec(texto.trim());
+  const base: TextStyle = { color, fontSize: size, fontWeight: peso, letterSpacing: -0.035 * size, fontVariant: ['tabular-nums'] };
+  if (!p) return <Text style={base} numberOfLines={1} adjustsFontSizeToFit>{texto}</Text>;
+  const [, signo, pref, ent, dec] = p;
+  return (
+    <Text style={base} numberOfLines={1} adjustsFontSizeToFit accessibilityLabel={texto}>
+      {!!signo && <Text>{signo === '-' ? '−' : signo}</Text>}
+      {/* En el número grande el signo va chico y gris; en los chicos, del mismo color y apenas menor (como en las capturas) */}
+      <Text style={size >= 28 ? { color: c.muted, fontSize: Math.round(size * 0.55), fontWeight: '700', letterSpacing: 0 } : { fontSize: Math.round(size * 0.9), letterSpacing: 0 }}>{pref}{size >= 16 ? ' ' : ''}</Text>
+      <Text>{ent}</Text>
+      {!!dec && <Text style={{ color: suave(color === c.text ? c.muted : color, 'b3'), fontSize: Math.round(size * 0.6) }}>{dec}</Text>}
+    </Text>
+  );
+};
+
+// Tarjeta del número principal: fondo oscuro con brillo rosa arriba a la derecha y violeta abajo a la izquierda.
+export const TarjetaHero = ({ children, style }: { children: React.ReactNode; style?: object }) => (
+  <View style={[{ backgroundColor: c.heroBg, borderRadius: 26, borderWidth: 1, borderColor: c.heroBorde, padding: 20, marginBottom: 14, overflow: 'hidden' }, style]}>
+    <Degradado />
+    {children}
+  </View>
+);
+
+// Número principal de la pantalla sobre el degradado rosa/violeta, con 1-2 datos secundarios en un recuadro oscuro (children).
+export const Hero = ({ etiqueta, valor, color = c.text, nota, derecha, children }: { etiqueta: string; valor: string; color?: string; nota?: string; derecha?: React.ReactNode; children?: React.ReactNode }) => (
+  <TarjetaHero>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+      <Text style={{ color: c.muted, fontSize: 14, fontWeight: '600', flexShrink: 1 }} numberOfLines={1}>{etiqueta}</Text>
+      {derecha}
+    </View>
+    <View style={{ marginTop: 6 }}><Cifra texto={valor} size={PARTES_MONTO.test(valor.trim()) ? 40 : 30} color={color} /></View>
+    {!!nota && <Text style={{ color: c.muted, fontSize: 12, marginTop: 2 }}>{nota}</Text>}
+    {children && <View style={{ backgroundColor: suave(c.bg, '99'), borderRadius: 18, padding: 14, marginTop: 16 }}>{children}</View>}
+  </TarjetaHero>
+);
+
+// Dato del recuadro del Hero: etiqueta gris y valor; alinear a la derecha para el segundo dato.
+export const DatoHero = ({ etiqueta, valor, color = c.text, derecha = false }: { etiqueta: string; valor: string; color?: string; derecha?: boolean }) => (
+  <View style={{ flex: 1, alignItems: derecha ? 'flex-end' : 'flex-start' }}>
+    <Text style={{ color: c.muted, fontSize: 13 }} numberOfLines={1}>{etiqueta}</Text>
+    <Text style={{ color, fontSize: 19, fontWeight: '800', marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{valor}</Text>
+  </View>
+);
+
+// Grupo de una lista: encabezado en mayúsculas chicas con un total o una acción a la derecha, y las filas en una tarjeta.
+export const GrupoLista = ({ titulo, total, accion, onAccion, children, sinTarjeta = false }: { titulo: string; total?: string; accion?: string; onAccion?: () => void; children: React.ReactNode; sinTarjeta?: boolean }) => (
+  <View style={{ marginBottom: 16 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8, paddingHorizontal: 4 }}>
+      <Text style={[s.h, { flex: 1, marginBottom: 0 }]} numberOfLines={1}>{titulo}</Text>
+      {!!total && <Text style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>{total}</Text>}
+      {!!accion && <Pressable onPress={() => { tap(); onAccion?.(); }} hitSlop={8} accessibilityRole="button"><Text style={{ color: c.accent, fontWeight: '600' }}>{accion}</Text></Pressable>}
+    </View>
+    {sinTarjeta ? children : <View style={{ backgroundColor: c.card, borderRadius: radio.xl, borderWidth: 1, borderColor: c.border, overflow: 'hidden' }}>{children}</View>}
+  </View>
+);
+
+// Fila de lista: ícono en cuadrado de color suave, título, metadato gris y monto a la derecha.
+export const FilaLista = ({ icono, color, titulo, sub, valor, valorColor = c.text, subValor, onPress, ultimo = false, derecha }: { icono: NombreIcono | string; color: string; titulo: string; sub?: string; valor?: string; valorColor?: string; subValor?: string; onPress?: () => void; ultimo?: boolean; derecha?: React.ReactNode }) => (
+  <Pressable onPress={onPress ? () => { tap(); onPress(); } : undefined} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined}
+    style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: ultimo ? 0 : 1, borderBottomColor: c.border }}>
+    <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: suave(color, '26'), alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+      <Icono nombre={iconoDe(icono)} color={color} size={21} />
+    </View>
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Text style={s.titulo} numberOfLines={1}>{titulo}</Text>
+      {!!sub && <Text style={s.sub} numberOfLines={1}>{sub}</Text>}
+    </View>
+    {(valor !== undefined || subValor) && (
+      <View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
+        {valor !== undefined && <Text style={{ color: valorColor, fontWeight: '700', fontSize: 15 }}>{valor}</Text>}
+        {!!subValor && <Text style={{ color: c.muted, fontSize: 12, marginTop: 2 }}>{subValor}</Text>}
+      </View>
+    )}
+    {derecha}
+    {onPress && !derecha && valor === undefined && <Icono nombre="adelante" color={c.muted} size={18} />}
+  </Pressable>
+);
+
+// Ícono en cuadrado de color suave (el mismo de FilaLista), para filas armadas a mano.
+export const CuadroIcono = ({ icono, color, size = 42 }: { icono: NombreIcono | string; color: string; size?: number }) => (
+  <View style={{ width: size, height: size, borderRadius: Math.round(size / 3), backgroundColor: suave(color, '26'), alignItems: 'center', justifyContent: 'center' }}>
+    <Icono nombre={iconoDe(icono)} color={color} size={Math.round(size / 2)} />
+  </View>
+);
+
+// Acción secundaria como pastilla chica (Se cumplió, Pagar, Editar…); "fuerte" la rellena un poco más.
+// No llama a tap(): lo hace cada acción (algunas con tap(true)).
+export const ChipAccion = ({ t, color = c.muted, fuerte = false, icono, onPress }: { t: string; color?: string; fuerte?: boolean; icono?: NombreIcono; onPress: () => void }) => (
+  <Pressable onPress={onPress} accessibilityRole="button"
+    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 14, borderRadius: radio.total, backgroundColor: suave(color, fuerte ? '33' : '1a'), borderWidth: 1, borderColor: suave(color, '33') }}>
+    {icono && <Icono nombre={icono} color={color} size={15} />}
+    <Text style={{ color: color === c.muted ? c.text : color, fontWeight: fuerte ? '700' : '600', fontSize: 13.5 }}>{t}</Text>
+  </Pressable>
+);
+
+// Progreso grueso y redondeado con el porcentaje a la derecha (cuotas, presupuestos, reservas, deudas).
+export const BarraProgreso = ({ valor, color, etiqueta, detalle }: { valor: number; color: string; etiqueta?: string; detalle?: string }) => {
+  const v = Math.max(0, Math.round(valor));
+  return (
+    <View style={{ marginTop: 10 }}>
+      {(etiqueta || detalle) && (
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+          <Text style={{ color: c.muted, fontSize: 13 }} numberOfLines={1}>{etiqueta}</Text>
+          <Text style={{ color: c.muted, fontSize: 13 }} numberOfLines={1}>{detalle}</Text>
+        </View>
+      )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={{ flex: 1 }}><Barra valor={v} color={color} alto={12} /></View>
+        <Text style={{ color: v >= 100 ? color : c.text, fontWeight: '700', fontSize: 13, minWidth: 40, textAlign: 'right' }}>{v}%</Text>
+      </View>
+    </View>
+  );
+};
+
+// Fila de formulario: etiqueta a la izquierda, valor o control a la derecha, separada por línea fina.
+export const FormFila = ({ etiqueta, valor, onPress, ultimo = false, children }: { etiqueta: string; valor?: string; onPress?: () => void; ultimo?: boolean; children?: React.ReactNode }) => (
+  <Pressable onPress={onPress ? () => { tap(); onPress(); } : undefined} disabled={!onPress}
+    style={{ flexDirection: 'row', alignItems: 'center', minHeight: 54, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: ultimo ? 0 : 1, borderBottomColor: c.border, gap: 12 }}>
+    <Text style={{ color: c.muted, fontSize: 15 }}>{etiqueta}</Text>
+    <View style={{ flex: 1, alignItems: 'flex-end', minWidth: 0 }}>
+      {children ?? <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }} numberOfLines={1}>{valor}</Text>}
+    </View>
+    {onPress && <Icono nombre="adelante" color={c.muted} size={16} />}
+  </Pressable>
+);
+
+// Monto grande y centrado arriba de un formulario (teclado numérico del celu). Se lee con parseMonto al guardar.
+// children: debajo del número (p. ej. el selector de moneda).
+export const MontoGrande = ({ valor, onChange, moneda = 'ARS', color = c.text, etiqueta, autoFocus, children }: { valor: string; onChange: (t: string) => void; moneda?: Moneda; color?: string; etiqueta?: string; autoFocus?: boolean; children?: React.ReactNode }) => (
+  <View style={{ alignItems: 'center', paddingTop: 6, paddingBottom: 16 }}>
+    {!!etiqueta && <Text style={{ color: c.muted, fontSize: 14, fontWeight: '600', marginBottom: 2 }}>{etiqueta}</Text>}
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', maxWidth: '100%' }}>
+      <Text style={{ color: valor ? color : c.muted, fontSize: 30, fontWeight: '800', marginRight: 4 }}>{moneda === 'ARS' ? '$' : moneda}</Text>
+      <TextInput
+        value={valor}
+        onChangeText={(t) => onChange(t.replace(/[^\d.,]/g, ''))}
+        autoFocus={autoFocus}
+        keyboardType="decimal-pad"
+        inputMode="decimal"
+        placeholder="0"
+        placeholderTextColor={c.muted}
+        accessibilityLabel={etiqueta ?? 'Monto'}
+        style={{ width: Math.max(56, (valor.length || 1) * 25 + 12), maxWidth: '85%', color, fontSize: 42, fontWeight: '800', paddingVertical: 2, textAlign: 'center', outlineStyle: 'none' } as object}
+      />
+    </View>
+    {children && <View style={{ marginTop: 10 }}>{children}</View>}
+  </View>
+);
+
+// Tarjeta de formulario: agrupa FormFila / SelectorFecha enFila en un solo bloque.
+export const FormTarjeta = ({ children }: { children: React.ReactNode }) => (
+  <View style={{ backgroundColor: c.card, borderRadius: radio.xl, borderWidth: 1, borderColor: c.border, overflow: 'hidden', marginBottom: 14 }}>{children}</View>
+);
+
+// Campo de texto para usar dentro de FormFila (sin fondo, alineado a la derecha).
+export const CampoFila = (props: React.ComponentProps<typeof TextInput>) => (
+  <TextInput placeholderTextColor={c.muted} {...props} style={[{ color: c.text, fontSize: 15, fontWeight: '600', textAlign: 'right', width: '100%', paddingVertical: 6, outlineStyle: 'none' } as object, props.style]} />
+);
+
+// Botón principal grande fijo abajo de la pantalla.
+export const BotonFijo = ({ titulo, onPress, icono, deshabilitado = false, color = c.accent }: { titulo: string; onPress: () => void; icono?: NombreIcono; deshabilitado?: boolean; color?: string }) => (
+  <BarraAccion><Boton titulo={titulo} onPress={onPress} icono={icono} deshabilitado={deshabilitado} color={color} /></BarraAccion>
+);
+
 // ---- Tablero: tarjetas que se pueden reordenar y ocultar (se guarda en el dispositivo) ----
 type BloqueProps = { id: string; nombre: string; children?: React.ReactNode };
 export const Bloque = ({ children }: BloqueProps) => <>{children}</>;
@@ -49,16 +295,32 @@ type PrefTablero = { orden: string[]; ocultos: string[]; colum: Record<string, n
 type Rect = { x: number; y: number; w: number; h: number };
 const PREF0: PrefTablero = { orden: [], ocultos: [], colum: {} };
 
-export const Tablero = ({ id, children, ocultosPorDefecto = [], ordenPorDefecto = [], unaColumna = false }: { id: string; children: React.ReactNode; ocultosPorDefecto?: string[]; ordenPorDefecto?: string[]; unaColumna?: boolean }) => {
+// editarAbajo: el botón "Editar tarjetas" va al final (no como fila suelta arriba de todo).
+// editando/onEditando: opcional, para abrir la edición desde afuera (ej. el botón "Personalizar" del encabezado del Inicio).
+// etiquetaEditar: el texto del botón ("Editar tarjetas" por defecto).
+export const Tablero = ({ id, children, ocultosPorDefecto = [], ordenPorDefecto = [], unaColumna = false, editarAbajo = false, editando: editandoFuera, onEditando, etiquetaEditar = 'Editar tarjetas' }: { id: string; children: React.ReactNode; ocultosPorDefecto?: string[]; ordenPorDefecto?: string[]; unaColumna?: boolean; editarAbajo?: boolean; editando?: boolean; onEditando?: (v: boolean) => void; etiquetaEditar?: string }) => {
   const { ancho, escritorio } = useLayout();
   const clave = `tablero:${id}`;
   const [pref, setPref] = useState<PrefTablero>({ ...PREF0, orden: ordenPorDefecto, ocultos: ocultosPorDefecto }); // sin preferencia guardada, se parte de una vista limpia
-  const [editando, setEditando] = useState(false);
+  const [editandoDentro, setEditandoDentro] = useState(false);
+  const editando = editandoFuera ?? editandoDentro;
+  const setEditando = (f: (x: boolean) => boolean) => { const v = f(editando); setEditandoDentro(v); onEditando?.(v); };
   const [arrastrando, setArrastrando] = useState<string | null>(null);
   const [destino, setDestino] = useState<{ col: number; idx: number } | null>(null);
   const desp = useRef(new Animated.ValueXY()).current;
   useEffect(() => {
-    AsyncStorage.getItem(clave).then((v) => { if (v) setPref({ ...PREF0, ...JSON.parse(v) }); }).catch(() => {});
+    AsyncStorage.getItem(clave).then((v) => {
+      if (!v) return;
+      const guardada: PrefTablero = { ...PREF0, ...JSON.parse(v) };
+      // Tarjetas nuevas que tu orden guardado no conoce: van detrás de la que las precede en el orden por defecto (no al final)
+      const orden = [...guardada.orden];
+      ordenPorDefecto.forEach((bid, i) => {
+        if (orden.includes(bid)) return;
+        const antes = ordenPorDefecto.slice(0, i).reverse().find((x) => orden.includes(x));
+        orden.splice(antes ? orden.indexOf(antes) + 1 : 0, 0, bid);
+      });
+      setPref({ ...guardada, orden });
+    }).catch(() => {});
   }, [clave]);
   const guardar = (p: PrefTablero) => { setPref(p); AsyncStorage.setItem(clave, JSON.stringify(p)).catch(() => {}); };
 
@@ -126,13 +388,30 @@ export const Tablero = ({ id, children, ocultosPorDefecto = [], ordenPorDefecto 
     onPanResponderTerminate: () => { setArrastrando(null); setDestino(null); desp.setValue({ x: 0, y: 0 }); },
   }));
 
+  // Mover con flechas (más fácil que arrastrar en el celu): d = -1 sube, +1 baja, 'fin' la manda al final
+  const mover = (bid: string, d: number | 'fin') => {
+    const ids = ordenados.map((b) => b.props.id);
+    const i = ids.indexOf(bid), j = d === 'fin' ? ids.length - 1 : i + d;
+    if (i < 0 || j < 0 || j >= ids.length || i === j) return;
+    tap();
+    ids.splice(i, 1);
+    ids.splice(j, 0, bid);
+    guardar({ ...pref, orden: ids });
+  };
   const alternar = (bid: string) => {
     tap();
     guardar({ ...pref, orden: ordenados.map((b) => b.props.id), ocultos: pref.ocultos.includes(bid) ? pref.ocultos.filter((x) => x !== bid) : [...pref.ocultos, bid] });
   };
   const boton = (txt: string, onPress: () => void) => (
-    <Pressable onPress={onPress} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: c.card }}>
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, minHeight: 40, borderRadius: 14, backgroundColor: c.card, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.85 : 1 })}>
+      {txt === etiquetaEditar && <Icono nombre="ajustes" color={c.muted} size={16} />}
       <Text style={{ color: c.text, fontSize: 13, fontWeight: '600' }}>{txt}</Text>
+    </Pressable>
+  );
+  const flechaT = (bid: string, d: number | 'fin', icono: NombreIcono, etiqueta: string, activa: boolean) => (
+    <Pressable onPress={() => mover(bid, d)} disabled={!activa} accessibilityRole="button" accessibilityLabel={etiqueta} hitSlop={4}
+      style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center', opacity: activa ? 1 : 0.3 }}>
+      <Icono nombre={icono} color={c.text} size={16} />
     </Pressable>
   );
   const marca = <View style={{ height: 56, borderRadius: 14, borderWidth: 2, borderStyle: 'dashed', borderColor: c.accent, backgroundColor: c.accent + '22', marginBottom: 12 }} />;
@@ -153,20 +432,29 @@ export const Tablero = ({ id, children, ocultosPorDefecto = [], ordenPorDefecto 
             <Text style={{ color: c.text, fontSize: 18 }}>⠿</Text>
             <Text style={{ color: c.text, fontWeight: '700', flex: 1 }} numberOfLines={1}>{b.props.nombre}</Text>
           </View>
-          {boton(oculto ? 'Mostrar' : 'Ocultar', () => alternar(bid))}
+          {flechaT(bid, -1, 'sube', 'Subir', ordenados[0]?.props.id !== bid)}
+          {flechaT(bid, 1, 'baja', 'Bajar', ordenados[ordenados.length - 1]?.props.id !== bid)}
+          {flechaT(bid, 'fin', 'bajar', 'Mandar al final', ordenados[ordenados.length - 1]?.props.id !== bid)}
+          <Pressable onPress={() => alternar(bid)} accessibilityRole="switch" accessibilityState={{ checked: !oculto }} accessibilityLabel={`Mostrar ${b.props.nombre}`} hitSlop={4}
+            style={{ width: 46, height: 28, borderRadius: 14, backgroundColor: oculto ? c.border : c.accent, justifyContent: 'center', paddingHorizontal: 3, marginLeft: 2 }}>
+            <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: oculto ? c.text : c.sobre, alignSelf: oculto ? 'flex-start' : 'flex-end' }} />
+          </Pressable>
         </View>
-        <View pointerEvents="none" style={{ opacity: oculto ? 0.35 : 1, maxHeight: 220, overflow: 'hidden' }}>{b}</View>
+        <View pointerEvents="none" style={{ opacity: oculto ? 0.35 : 1, maxHeight: 110, overflow: 'hidden' }}>{b}</View>
       </Animated.View>
     );
   };
 
+  const controles = (
+    <View style={{ flexDirection: 'row', justifyContent: editarAbajo ? 'center' : 'flex-end', gap: 8, marginBottom: 10 }}>
+      {editando && boton('↺ Restablecer', () => { tap(); guardar(PREF0); })}
+      {boton(editando ? '✓ Listo' : etiquetaEditar, () => { tap(); setEditando((x) => !x); })}
+    </View>
+  );
   return (
     <>
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginBottom: 10 }}>
-        {editando && boton('↺ Restablecer', () => { tap(); guardar(PREF0); })}
-        {boton(editando ? '✓ Listo' : 'Editar tarjetas', () => { tap(); setEditando((x) => !x); })}
-      </View>
-      {editando && <Text style={[s.sub, { marginBottom: 10 }]}>Agarrá una tarjeta de la barra ⠿ y soltala donde quieras: en otra columna o en otro lugar. Con “Ocultar” la sacás de la vista.</Text>}
+      {(!editarAbajo || editando) && controles}
+      {editando && <Text style={[s.sub, { marginBottom: 10 }]}>Con el interruptor mostrás u ocultás cada tarjeta. Con las flechas la subís, la bajás o la mandás al final (también podés arrastrarla de la barra ⠿). Se guarda en este teléfono.</Text>}
       <View style={{ flexDirection: 'row', gap: 20, alignItems: editando ? 'stretch' : 'flex-start', zIndex: 1 }}>
         {cols.map((col, k) => (
           <View key={k} ref={(v) => { refCols.current[k] = v; }} style={{ flex: 1, minWidth: 0, minHeight: editando ? 120 : undefined }}>
@@ -178,6 +466,7 @@ export const Tablero = ({ id, children, ocultosPorDefecto = [], ordenPorDefecto 
           </View>
         ))}
       </View>
+      {editarAbajo && !editando && controles}
     </>
   );
 };
@@ -188,6 +477,23 @@ export const tap = (fuerte = false) => {
 };
 
 export const colorValor = (m: Movimiento) => (m.tipo === 'Deuda' || m.tipo === 'Pago deuda' ? c.deuda : m.tipo === 'Transferencia' ? c.transferencia : m.tipo === 'Ingreso' || m.valor > 0 ? c.ingreso : m.tipo === 'Ahorro' ? c.ahorro : c.gasto);
+
+// Iniciales de una app o banco para su "logo" (Naranja X → NX, Santander → S)
+const iniciales = (nombre: string) => {
+  const p = nombre.trim().split(/\s+/).filter(Boolean);
+  return (p.length > 1 ? p.slice(0, 2).map((x) => x[0]).join('') : (p[0] ?? '?').slice(0, 1)).toUpperCase();
+};
+
+export const LogoApp = ({ nombre, size = 22 }: { nombre: string; size?: number }) => {
+  // Un banco o billetera agregado con "Otro" usa el color que le elegiste
+  const propio = useFinanzas((st) => st.proveedoresPropios.find((p) => p.nombre.trim().toLowerCase() === nombre.trim().toLowerCase())?.color);
+  const color = propio ?? metInfo(nombre).color;
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 3.5, backgroundColor: color, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: c.sobre, fontSize: size * 0.42, fontWeight: '800' }}>{iniciales(nombre)}</Text>
+    </View>
+  );
+};
 
 export const Card = ({ children, style }: { children: React.ReactNode; style?: object }) => <View style={[s.card, style]}>{children}</View>;
 
@@ -219,8 +525,8 @@ export const Acciones = ({ items }: { items: { emoji: string; label: string; rut
   const botones = items.map((a) => (
     <Link key={a.ruta} href={a.ruta as never} asChild>
       <Pressable onPress={() => tap()} style={{ width: escritorio ? 84 : 70, alignItems: 'center' }}>
-        <View style={{ width: escritorio ? 56 : 48, height: escritorio ? 56 : 48, borderRadius: 28, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center' }}>
-          <Icono nombre={iconoDe(a.emoji)} color={c.text} size={escritorio ? 24 : 22} />
+        <View style={{ width: escritorio ? 56 : 50, height: escritorio ? 56 : 50, borderRadius: 18, backgroundColor: c.card, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center' }}>
+          <Icono nombre={iconoDe(a.emoji)} color={c.accent} size={escritorio ? 24 : 22} />
         </View>
         <Text style={{ color: c.muted, fontSize: escritorio ? 12 : 11, marginTop: 6, fontWeight: '500' }} numberOfLines={1}>{a.label}</Text>
       </Pressable>
@@ -236,7 +542,7 @@ export const Acciones = ({ items }: { items: { emoji: string; label: string; rut
 
 // Variación en pastilla: verde si sube, roja si baja.
 export const Pastilla = ({ texto, positivo }: { texto: string; positivo: boolean }) => (
-  <View style={{ alignSelf: 'flex-start', backgroundColor: (positivo ? c.ingreso : c.gasto) + '22', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 }}>
+  <View style={{ alignSelf: 'flex-start', backgroundColor: (positivo ? c.ingreso : c.gasto) + '22', borderRadius: radio.total, paddingHorizontal: 10, paddingVertical: 4 }}>
     <Text style={{ color: positivo ? c.ingreso : c.gasto, fontWeight: '600', fontSize: 12 }}>{texto}</Text>
   </View>
 );
@@ -245,14 +551,14 @@ export const Pastilla = ({ texto, positivo }: { texto: string; positivo: boolean
 export const MenuGrupo = ({ titulo, children }: { titulo: string; children: React.ReactNode }) => (
   <View style={{ marginBottom: 16 }}>
     <Text style={[s.h, { marginLeft: 4, marginBottom: 8 }]}>{titulo}</Text>
-    <View style={{ backgroundColor: c.card, borderRadius: 16, overflow: 'hidden' }}>{children}</View>
+    <View style={{ backgroundColor: c.card, borderRadius: radio.xl, borderWidth: 1, borderColor: c.border, overflow: 'hidden' }}>{children}</View>
   </View>
 );
 
 export const MenuItem = ({ emoji, color = c.accent, titulo, sub, ruta, onPress, ultimo = false }: { emoji: string; color?: string; titulo: string; sub?: string; ruta?: string; onPress?: () => void; ultimo?: boolean }) => {
   const fila = (
     <Pressable onPress={() => { tap(); onPress?.(); }} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: 10, paddingHorizontal: 14, borderBottomWidth: ultimo ? 0 : 1, borderBottomColor: c.border }}>
-      <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: color + '26', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+      <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: color + '26', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
         <Icono nombre={iconoDe(emoji)} color={color} size={20} />
       </View>
       <View style={{ flex: 1 }}>
@@ -265,8 +571,10 @@ export const MenuItem = ({ emoji, color = c.accent, titulo, sub, ruta, onPress, 
   return ruta ? <Link href={ruta as never} asChild>{fila}</Link> : fila;
 };
 
-export const Avatar = ({ categoria, size = 40 }: { categoria: string; size?: number }) => {
-  const i = catInfo(categoria);
+export const Avatar = ({ categoria, size = 40, metodo, tipo }: { categoria: string; size?: number; metodo?: string; tipo?: string }) => {
+  // Sin categoría: en vez de la etiqueta gris, el ícono y el color de la cuenta con que se pagó (Mercado Pago, banco, efectivo…)
+  const porCuenta = !categoria.trim() && !!metodo && (tipo === 'Ingreso' || tipo === 'Egreso');
+  const i = porCuenta ? { color: metInfo(metodo).color, icono: iconoMetodo(metodo) as string } : catInfo(categoria);
   return (
     <View style={{ width: size, height: size, borderRadius: size * 0.32, backgroundColor: i.color + '26', alignItems: 'center', justifyContent: 'center' }}>
       <Icono nombre={i.icono ?? 'tag'} color={i.color} size={Math.round(size * 0.55)} />
@@ -285,12 +593,12 @@ export const Boton = ({ titulo, onPress, color = c.accent, deshabilitado = false
       onPress={() => { if (deshabilitado) return; tap(true); onPress(); }}
       accessibilityRole="button"
       accessibilityState={{ disabled: deshabilitado }}
-      style={({ pressed }) => ({ minHeight: 52, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16,
+      style={({ pressed }) => ({ minHeight: 54, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12,
         backgroundColor: deshabilitado ? c.card2 : lleno ? color : 'transparent', borderWidth: lleno ? 0 : 1, borderColor: lleno ? 'transparent' : deshabilitado ? c.border : color,
         transform: [{ scale: pressed && !deshabilitado ? 0.98 : 1 }] })}
     >
       {icono && <Icono nombre={icono} color={fg} size={20} grosor={2.4} />}
-      <Text style={{ color: fg, fontWeight: '700', fontSize: 16 }}>{titulo}</Text>
+      <Text style={{ color: fg, fontWeight: '700', fontSize: 16, flexShrink: 1 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{titulo}</Text>
     </Pressable>
   );
 };
@@ -333,7 +641,8 @@ export const Hoja = ({ visible, onCerrar, titulo, children }: { visible: boolean
 );
 
 // Control segmentado: opciones de un mismo grupo, una elegida. 44 px de alto.
-export function Segmentado<T extends string>({ opciones, valor, onChange, color = c.accent, colorDe }: { opciones: { valor: T; label: string }[]; valor: T; onChange: (v: T) => void; color?: string; colorDe?: (v: T) => string }) {
+// Elegido en blanco con texto oscuro (como los chips); colorDe solo para los tipos de movimiento (gasto, ingreso, ahorro).
+export function Segmentado<T extends string>({ opciones, valor, onChange, color = c.text, colorDe }: { opciones: { valor: T; label: string }[]; valor: T; onChange: (v: T) => void; color?: string; colorDe?: (v: T) => string }) {
   return (
     <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', backgroundColor: c.card, borderRadius: 14, padding: 4, gap: 4, borderWidth: 1, borderColor: c.border }}>
       {opciones.map((o) => {
@@ -359,7 +668,7 @@ export const Vacio = ({ icono = 'tag', color = c.accent, titulo, texto, accion, 
     <Text style={{ color: c.text, fontSize: 17, fontWeight: '700', textAlign: 'center', marginTop: 4 }}>{titulo}</Text>
     {texto && <Text style={{ color: c.muted, fontSize: 15, lineHeight: 20, textAlign: 'center', maxWidth: 300 }}>{texto}</Text>}
     {accion && onPress && (
-      <Pressable onPress={() => { tap(); onPress(); }} style={{ marginTop: 8, minHeight: 48, paddingHorizontal: 20, borderRadius: 14, backgroundColor: color, alignItems: 'center', justifyContent: 'center' }}>
+      <Pressable onPress={() => { tap(); onPress(); }} style={{ marginTop: 8, minHeight: 50, paddingHorizontal: 22, borderRadius: 18, backgroundColor: color, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: c.sobre, fontWeight: '700', fontSize: 15 }}>{accion}</Text>
       </Pressable>
     )}
@@ -367,7 +676,7 @@ export const Vacio = ({ icono = 'tag', color = c.accent, titulo, texto, accion, 
 );
 
 // Barra de progreso que se llena con animación
-export const Barra = ({ valor, color, alto = 8 }: { valor: number; color: string; alto?: number }) => {
+export const Barra = ({ valor, color, alto = 10 }: { valor: number; color: string; alto?: number }) => {
   const anim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(anim, { toValue: Math.max(0, Math.min(100, valor)), duration: 700, useNativeDriver: false }).start();
@@ -386,8 +695,8 @@ export const Tip = ({ id, emoji = '💡', children }: { id: string; emoji?: stri
   if (oculto) return null;
   return (
     <View style={s.tip}>
-      <View style={{ marginRight: 10 }}><Icono nombre={iconoDe(emoji)} color={c.accent} size={20} /></View>
-      <Text style={{ color: c.text, flex: 1, lineHeight: 19 }}>{children}</Text>
+      <View style={{ marginRight: 12, width: 34, height: 34, borderRadius: 11, backgroundColor: suave(c.ia, '22'), alignItems: 'center', justifyContent: 'center' }}><Icono nombre={iconoDe(emoji)} color={c.ia} size={17} /></View>
+      <Text style={{ color: c.muted, flex: 1, fontSize: 13, lineHeight: 18 }}>{children}</Text>
       <Pressable onPress={() => { tap(); ocultarTip(id); }} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cerrar consejo" style={{ marginLeft: 8 }}>
         <Icono nombre="cerrar" color={c.muted} size={18} />
       </Pressable>
@@ -395,13 +704,14 @@ export const Tip = ({ id, emoji = '💡', children }: { id: string; emoji?: stri
   );
 };
 
-export const Chip = ({ label, on, onPress, onLongPress, color = c.accent, icono }: { label: string; on: boolean; onPress: () => void; onLongPress?: () => void; color?: string; icono?: string }) => (
+// Elegido: blanco con texto oscuro (como en las capturas); con color propio, ese color (ej. tipos de movimiento).
+export const Chip = ({ label, on, onPress, onLongPress, color = c.text, icono }: { label: string; on: boolean; onPress: () => void; onLongPress?: () => void; color?: string; icono?: string }) => (
   <Pressable
     onPress={() => { tap(); onPress(); }}
     onLongPress={onLongPress}
     accessibilityRole="button"
     accessibilityState={{ selected: on }}
-    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8, backgroundColor: on ? color : c.card2, marginRight: 8, marginBottom: 8 }}
+    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 14, paddingVertical: 7, borderRadius: radio.total, backgroundColor: on ? color : c.card, borderWidth: 1, borderColor: on ? color : c.border, marginRight: 8, marginBottom: 8 }}
   >
     {icono && <Icono nombre={icono} color={on ? c.sobre : c.muted} size={16} />}
     <Text style={{ color: on ? c.sobre : c.muted, fontWeight: on ? '700' : '500', fontSize: 13 }}>{label}</Text>
@@ -476,10 +786,13 @@ export const MesSelector = () => {
   const setMes = useFinanzas((st) => st.setMes);
   const mover = (d: number) => { tap(); setMes(sumaMes(mes, d)); };
   return (
+    // Pastilla compacta "‹ Diciembre 2026 ›" como en el Inicio: ocupa una línea chica y deja lugar al contenido
     <View style={[s.mes, centrado()]}>
-      <Pressable onPress={() => mover(-1)} hitSlop={12} style={s.flechaBtn}><Text style={s.flecha}>‹</Text></Pressable>
-      <Text style={s.mesTxt}>{etiquetaMes(mes)}</Text>
-      <Pressable onPress={() => mover(1)} hitSlop={12} style={s.flechaBtn}><Text style={s.flecha}>›</Text></Pressable>
+      <View style={{ flexDirection: 'row', alignItems: 'center', height: 36, borderRadius: radio.total, backgroundColor: c.card, borderWidth: 1, borderColor: c.border }}>
+        <Pressable onPress={() => mover(-1)} hitSlop={8} style={{ width: 40, height: 36, alignItems: 'center', justifyContent: 'center' }} accessibilityRole="button" accessibilityLabel="Mes anterior"><Icono nombre="atras" color={c.muted} size={17} /></Pressable>
+        <Text style={s.mesTxt}>{etiquetaMes(mes)}</Text>
+        <Pressable onPress={() => mover(1)} hitSlop={8} style={{ width: 40, height: 36, alignItems: 'center', justifyContent: 'center' }} accessibilityRole="button" accessibilityLabel="Mes siguiente"><Icono nombre="adelante" color={c.muted} size={17} /></Pressable>
+      </View>
     </View>
   );
 };
@@ -504,10 +817,13 @@ type SelectorFechaProps = {
   onChange: (fecha: string) => void;
   etiqueta?: string;
   onOpen?: () => void;
+  enFila?: boolean; // dentro de una tarjeta de formulario: fila "etiqueta … fecha ›" como FormFila
+  ultimo?: boolean;
+  vacio?: string; // texto cuando la fecha es opcional y no hay ninguna (enFila)
 };
 
 // Selector visual de fecha para evitar escribir "AAAA-MM-DD".
-export const SelectorFecha = ({ valor, onChange, etiqueta = 'Fecha', onOpen }: SelectorFechaProps) => {
+export const SelectorFecha = ({ valor, onChange, etiqueta = 'Fecha', onOpen, enFila = false, ultimo = false, vacio }: SelectorFechaProps) => {
   const [abierto, setAbierto] = useState(false);
   const [ym, setYm] = useState(ymDe(valor));
   useEffect(() => setYm(ymDe(valor)), [valor]);
@@ -519,18 +835,26 @@ export const SelectorFecha = ({ valor, onChange, etiqueta = 'Fecha', onOpen }: S
     onChange(`${ym}-${p2(d)}`);
     setAbierto(false);
   };
+  const alternar = () => { tap(); onOpen?.(); setAbierto((x) => !x); };
   return (
-    <View style={{ marginTop: 4, marginBottom: 8 }}>
-      <Text style={s.sub}>{etiqueta}</Text>
-      <Pressable
-        onPress={() => { tap(); onOpen?.(); setAbierto((x) => !x); }}
-        style={{ backgroundColor: c.card2, borderRadius: 10, padding: 12, borderWidth: 1, borderColor: c.border, marginTop: 6 }}
-      >
-        <Text style={{ color: c.text, fontSize: 16, fontWeight: '600' }}>{fechaCorta(valor)}</Text>
-        <Text style={{ color: c.muted, fontSize: 12 }}>{valor} · tocar para elegir en calendario</Text>
-      </Pressable>
+    <View style={enFila ? { borderBottomWidth: ultimo ? 0 : 1, borderBottomColor: c.border } : { marginTop: 4, marginBottom: 8 }}>
+      {enFila ? (
+        <Pressable onPress={alternar} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', minHeight: 54, paddingHorizontal: 16, paddingVertical: 8, gap: 12 }}>
+          <Text style={{ color: c.muted, fontSize: 15 }}>{etiqueta}</Text>
+          <Text style={{ flex: 1, textAlign: 'right', color: vacio ? c.muted : c.text, fontSize: 15, fontWeight: '600' }} numberOfLines={1}>{vacio ?? fechaCorta(valor)}</Text>
+          <Icono nombre="calendario" color={c.muted} size={16} />
+        </Pressable>
+      ) : (
+        <>
+          <Text style={s.sub}>{etiqueta}</Text>
+          <Pressable onPress={alternar} style={{ backgroundColor: c.card2, borderRadius: 10, padding: 12, borderWidth: 1, borderColor: c.border, marginTop: 6 }}>
+            <Text style={{ color: c.text, fontSize: 16, fontWeight: '600' }}>{fechaCorta(valor)}</Text>
+            <Text style={{ color: c.muted, fontSize: 12 }}>{valor} · tocar para elegir en calendario</Text>
+          </Pressable>
+        </>
+      )}
       {abierto && (
-        <View style={{ backgroundColor: c.card, borderRadius: 12, borderWidth: 1, borderColor: c.border, padding: 10, marginTop: 8 }}>
+        <View style={{ backgroundColor: c.card, borderRadius: 12, borderWidth: 1, borderColor: c.border, padding: 10, marginTop: enFila ? 0 : 8, marginHorizontal: enFila ? 10 : 0, marginBottom: enFila ? 10 : 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
             <Pressable onPress={() => { tap(); setYm((m) => sumaMes(m, -1)); }} style={s.flechaBtn}><Text style={s.flecha}>‹</Text></Pressable>
             <Text style={{ color: c.text, fontWeight: '700' }}>{MESES[+ym.slice(5) - 1]} {ym.slice(0, 4)}</Text>
@@ -595,12 +919,18 @@ const Pendiente = ({ id }: { id: string }) => {
 };
 
 // "Mercado Pago → Naranja X" para una transferencia; el método para el resto
-const useCuentasDe = (m: Movimiento) => {
+export const useCuentasDe = (m: Movimiento) => {
   const cuentas = useFinanzas((st) => st.cuentas);
   if (m.tipo !== 'Transferencia') return m.metodo;
   const nombre = (id?: string | null) => cuentas.find((x) => x.id === id)?.nombre ?? '?';
   return `${m.cuentaId ? nombre(m.cuentaId) : m.metodo || '?'} → ${nombre(m.cuentaDestinoId)}`;
 };
+
+// Logo con iniciales de la cuenta: solo para bancos y billeteras (en efectivo o sin cuenta no aporta)
+export const conLogo = (m: Movimiento) => !!m.metodo.trim() && m.tipo !== 'Transferencia' && !/efectivo/i.test(m.metodo);
+
+// Ingreso o gasto que quedó sin categoría (típico de los que se anotan solos): se marca para revisar.
+export const sinCategoria = (m: Movimiento) => (m.tipo === 'Ingreso' || m.tipo === 'Egreso') && !m.categoria.trim();
 
 export const Fila = ({ m, conFecha = true }: { m: Movimiento; conFecha?: boolean }) => {
   const donde = useCuentasDe(m);
@@ -609,19 +939,26 @@ export const Fila = ({ m, conFecha = true }: { m: Movimiento; conFecha?: boolean
   return (
   <Link href={{ pathname: '/nuevo', params: { id: m.id, fecha: m.fecha } }} asChild>
     {/* Estilo fijo: con Link asChild los estilos-función se pierden en web */}
-    <Pressable style={s.fila} android_ripple={{ color: c.card2 }}>
-      <Avatar categoria={m.categoria || (m.tipo === 'Ahorro' || m.tipo === 'Cambio' ? m.tipo : m.tipo === 'Transferencia' ? 'Transferencia' : m.tipo === 'Deuda' || m.tipo === 'Pago deuda' ? 'Deuda' : '')} />
+    <Pressable style={StyleSheet.flatten([s.fila, sinCategoria(m) && { marginVertical: 3, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: suave(c.aviso, '66'), backgroundColor: suave(c.aviso, '0f') }])} android_ripple={{ color: c.card2 }}>
+      <Avatar metodo={m.metodo} tipo={m.tipo} categoria={m.categoria || (m.tipo === 'Ahorro' || m.tipo === 'Cambio' ? m.tipo : m.tipo === 'Transferencia' ? 'Transferencia' : m.tipo === 'Deuda' || m.tipo === 'Pago deuda' ? 'Deuda' : '')} />
       <View style={{ flex: 1, marginLeft: 12 }}>
         <Text style={s.titulo} numberOfLines={1}>{m.concepto}{planificado ? ' · planificado' : ''}{programado ? ' · programado' : ''}</Text>
-        <Text style={s.sub} numberOfLines={1}>
-          {programado ? `Programado para el ${fechaCorta(m.fecha)} · ` : planificado ? 'Planificado · ' : ''}{[m.categoria || m.tipo, donde].filter(Boolean).join(' · ')}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
+        {conLogo(m) && <LogoApp nombre={m.metodo} size={16} />}
+        <Text style={[s.sub, { flex: 1, marginTop: 0 }]} numberOfLines={1}>
+          {programado ? `Programado para el ${fechaCorta(m.fecha)} · ` : planificado ? 'Planificado · ' : ''}
+          {sinCategoria(m) && <Text style={{ color: c.aviso }}>¿Qué categoría es? · </Text>}
+          {[sinCategoria(m) ? '' : m.categoria || m.tipo, donde].filter(Boolean).join(' · ')}
+          {m.origen === 'notificacion' && <Text style={{ color: c.ia, fontWeight: '600' }}> · ϟ Auto</Text>}
           {conFecha ? ` · ${fechaCorta(m.fecha)}` : ''}
-          {m.hora ? ` · ${m.hora}` : ''}
           {m.cuotasTotales ? ` · cuota ${m.cuotasCumplidas ?? 0}/${m.cuotasTotales}` : ''}
         </Text>
+        </View>
       </View>
       <View style={{ alignItems: 'flex-end' }}>
-        <Text style={{ color: colorValor(m), fontWeight: '700' }}>{money(m.valor, m.moneda)}</Text>
+        {/* Como en las capturas: los gastos en blanco (el rojo queda para alertas); ingresos verdes, ahorro y transferencias con su color */}
+        <Cifra texto={(m.tipo === 'Ingreso' && m.valor > 0 ? '+' : '') + money(m.valor, m.moneda)} size={15} peso="700" color={m.tipo === 'Egreso' && m.valor < 0 ? c.text : colorValor(m)} />
+        {!!m.hora && <Text style={{ color: c.muted, fontSize: 12, marginTop: 2 }}>{m.hora}</Text>}
         {m.moneda !== 'ARS' && m.valorArs != null && <Text style={{ color: c.muted, fontSize: 11 }}>≈ {money(m.valorArs)}</Text>}
         <Pendiente id={m.id} />
       </View>
@@ -632,9 +969,9 @@ export const Fila = ({ m, conFecha = true }: { m: Movimiento; conFecha?: boolean
 
 // Selector ARS / USD / USDT tipo "segmented control"
 export const SelectorMoneda = ({ valor, onChange, chico = false }: { valor: Moneda; onChange: (m: Moneda) => void; chico?: boolean }) => (
-  <View style={{ flexDirection: 'row', backgroundColor: c.card2, borderRadius: 10, padding: 3, gap: 2 }}>
+  <View style={{ flexDirection: 'row', backgroundColor: c.card2, borderRadius: 14, padding: 3, gap: 2 }}>
     {MONEDAS.map((m) => (
-      <Pressable key={m} onPress={() => { tap(); onChange(m); }} style={{ paddingHorizontal: chico ? 12 : 16, minHeight: chico ? 36 : TOQUE, justifyContent: 'center', borderRadius: 8, backgroundColor: valor === m ? c.accent : 'transparent' }}>
+      <Pressable key={m} onPress={() => { tap(); onChange(m); }} style={{ paddingHorizontal: chico ? 12 : 16, minHeight: chico ? 36 : TOQUE, justifyContent: 'center', borderRadius: 11, backgroundColor: valor === m ? c.accent : 'transparent' }}>
         <Text style={{ color: valor === m ? c.sobre : c.muted, fontWeight: '700', fontSize: chico ? 12 : 14 }}>{m}</Text>
       </Pressable>
     ))}
@@ -644,6 +981,7 @@ export const SelectorMoneda = ({ valor, onChange, chico = false }: { valor: Mone
 // El color va en un View propio: en Android el Link con asChild no siempre pasaba el fondo al botón.
 export const Fab = () => {
   const { ancho, escritorio } = useLayout();
+  if (!escritorio) return null; // en el celu está el "+" central de la barra de pestañas
   // en compu: el botón queda dentro de la columna de contenido (junto a la barra lateral), no pegado al borde
   const right = escritorio ? Math.max(20, (ancho - 230 - MAX) / 2 + 20) : 20;
   return (
@@ -656,18 +994,18 @@ export const Fab = () => {
 };
 
 export const s = StyleSheet.create({
-  card: { backgroundColor: c.card, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: c.card, marginBottom: 12 }, // el borde es del color del fondo: las alertas lo pintan con su color
-  cardTitulo: { color: c.text, fontSize: 17, fontWeight: '700', letterSpacing: -0.2 },
-  fila: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 14 },
+  card: { backgroundColor: c.card, borderRadius: radio.xl, padding: 18, borderWidth: 1, borderColor: c.border, marginBottom: 14 }, // borde sutil; las alertas lo pintan con su color
+  cardTitulo: { color: c.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
+  fila: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14 },
   titulo: { color: c.text, fontSize: 15, fontWeight: '600' },
   sub: { color: c.muted, fontSize: 12, marginTop: 2 },
-  fab: { position: 'absolute', right: 20, bottom: 20, width: 56, height: 56, borderRadius: 16, backgroundColor: c.accent, overflow: 'hidden', elevation: 6, shadowColor: c.accent, shadowOpacity: 0.5, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
+  fab: { position: 'absolute', right: 20, bottom: 20, width: 60, height: 60, borderRadius: 20, backgroundColor: c.accent, overflow: 'hidden', elevation: 6, shadowColor: c.accent, shadowOpacity: 0.5, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
   fabBtn: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accent },
-  h: { color: c.muted, fontSize: 12, marginBottom: 4, fontWeight: '500' },
+  h: { color: c.muted, fontSize: 12, marginBottom: 6, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase' },
   big: { color: c.text, fontSize: 34, fontWeight: '700', letterSpacing: -0.5 },
-  mes: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 8 },
-  mesTxt: { color: c.text, fontSize: 17, fontWeight: '700' },
-  flechaBtn: { width: 36, height: 36, borderRadius: 8, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center' },
-  flecha: { color: c.accent, fontSize: 28, lineHeight: 30, marginTop: -3 },
-  tip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#ff4fa31a', borderColor: '#ff4fa355', borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 12 },
+  mes: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 2, paddingBottom: 12 },
+  mesTxt: { color: c.text, fontSize: 14, fontWeight: '600', minWidth: 110, textAlign: 'center' },
+  flechaBtn: { width: 40, height: 40, borderRadius: 14, backgroundColor: c.card, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center' },
+  flecha: { color: c.text, fontSize: 26, lineHeight: 28, marginTop: -3 },
+  tip: { flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 18, paddingVertical: 12, paddingHorizontal: 12, marginBottom: 14 },
 });

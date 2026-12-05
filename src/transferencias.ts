@@ -18,6 +18,19 @@ const TOPE_COMISION = 0.02;
 
 export const claveDePar = (egreso: Movimiento, ingreso: Movimiento) => `${egreso.id}|${ingreso.id}`;
 
+// ¿Un aviso del banco es una punta de una transferencia entre tus cuentas que ya está cargada (a mano o al responder "¿de qué cuenta vino?")?
+// Plata que entró (valor > 0) tiene que ser el DESTINO de esa transferencia y plata que salió, el ORIGEN. Sin mirar la dirección,
+// la vuelta (Naranja X → Mercado Pago) se confundía con la ida del mismo importe (Mercado Pago → Naranja X) y no se anotaba.
+export const transferenciaQueCubre = (
+  aviso: { fecha: string; valor: number; moneda: Movimiento['moneda'] }, cuentasDelBanco: string[], existentes: Movimiento[], reclamados: ReadonlySet<string> = new Set(),
+) => existentes.find((e) => e.tipo === 'Transferencia' && !reclamados.has(e.id) && e.moneda === aviso.moneda && Math.abs(e.valor) === Math.abs(aviso.valor)
+  && dias(e.fecha, aviso.fecha) <= 1
+  && (aviso.valor > 0 ? !!e.cuentaDestinoId && cuentasDelBanco.includes(e.cuentaDestinoId) : !!e.cuentaId && cuentasDelBanco.includes(e.cuentaId)));
+
+// Con qué se compara un aviso para saber si ya estaba cargado: las transferencias no (eso lo decide transferenciaQueCubre, con dirección),
+// porque una transferencia de $X "Mercado Pago → Naranja X" tiene el mismo importe y cuenta que el aviso de la vuelta.
+export const comparablesConAviso = (movs: Movimiento[]) => movs.filter((m) => m.tipo !== 'Transferencia');
+
 export function detectarTransferencias(movs: Movimiento[], descartadas: ReadonlySet<string>): ParTransferencia[] {
   const egresos = movs.filter((m) => m.tipo === 'Egreso' && m.valor < 0 && m.cuentaId);
   const ingresos = movs.filter((m) => m.tipo === 'Ingreso' && m.valor > 0 && m.cuentaId);

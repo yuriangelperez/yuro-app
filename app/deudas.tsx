@@ -1,15 +1,14 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { avisar, confirmar } from '../src/alerta';
 import type { Deuda, ResumenDeuda } from '../src/deudas';
 import { useConversor, useFinanzas, useResumenDeudas } from '../src/store';
 import { c, radio, suave } from '../src/theme';
 import type { Moneda } from '../src/types';
-import { Barra, Card, centrado, Chip, MAX_FORM, Fila, PantallaTeclado, s, SelectorFecha, SelectorMoneda, tap, Tip, Titulo, BarraAccion, Boton, Segmentado, Vacio } from '../src/ui';
+import { BarraProgreso, CampoFila, centrado, Chip, ChipAccion, CuadroIcono, Encabezado, FormFila, FormTarjeta, GrupoLista, Hero, MAX_FORM, MontoGrande, Fila, PantallaTeclado, s, SelectorFecha, SelectorMoneda, tap, Tip, BarraAccion, Boton, Vacio } from '../src/ui';
 import { fechaCorta, hoyYmd, money, parseMonto } from '../src/util';
 import { Icono } from '../src/iconos';
 
-const input = { backgroundColor: c.card2, color: c.text, borderRadius: 10, padding: 10, fontSize: 16, marginBottom: 8 } as const;
 const MORADO = c.deuda;
 
 // Selector del método/cuenta con el que se movió la plata
@@ -51,42 +50,43 @@ const FormularioDeuda = ({ previa, onListo }: { previa?: Deuda; onListo: () => v
   };
 
   return (
-    <Card>
-      <Titulo t={previa ? 'Editar deuda' : 'Nueva deuda'} />
-      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-        {([['debo', 'Yo debo'], ['me_deben', 'Me deben']] as const).map(([d, label]) => (
-          <Pressable key={d} onPress={() => { tap(); setDireccion(d); }} style={{ flex: 1, padding: 10, borderRadius: 10, alignItems: 'center', backgroundColor: direccion === d ? MORADO : c.card2 }}>
-            <Text style={{ color: direccion === d ? c.sobre : c.muted, fontWeight: '700' }}>{label}</Text>
+    <View>
+      <Text style={[s.h, { textAlign: 'center' }]}>{previa ? 'Editar deuda' : 'Nueva deuda'}</Text>
+      {/* Monto grande arriba; el resto de los datos en una sola tarjeta de filas */}
+      <MontoGrande valor={monto} onChange={setMonto} moneda={moneda} color={direccion === 'debo' ? c.gasto : c.ingreso} etiqueta="Monto total" autoFocus={!previa}>
+        <SelectorMoneda valor={moneda} onChange={setMoneda} chico />
+      </MontoGrande>
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+        {([['debo', 'Yo debo', c.gasto], ['me_deben', 'Me deben', c.ingreso]] as const).map(([d, label, col]) => (
+          <Pressable key={d} onPress={() => { tap(); setDireccion(d); }} accessibilityRole="button" accessibilityState={{ selected: direccion === d }}
+            style={{ flex: 1, minHeight: 46, borderRadius: radio.total, alignItems: 'center', justifyContent: 'center', backgroundColor: direccion === d ? suave(col, '33') : c.card, borderWidth: 1.5, borderColor: direccion === d ? col : c.border }}>
+            <Text style={{ color: direccion === d ? col : c.muted, fontWeight: '700' }}>{label}</Text>
           </Pressable>
         ))}
       </View>
-      <TextInput style={input} placeholder={direccion === 'debo' ? 'A quién le debés (ej. Juan, Banco)' : 'Quién te debe'} placeholderTextColor={c.muted} value={nombre} onChangeText={setNombre} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <TextInput style={{ ...input, flex: 1 }} placeholder="Monto total" placeholderTextColor={c.muted} keyboardType="decimal-pad" value={monto} onChangeText={setMonto} />
-        <SelectorMoneda valor={moneda} onChange={setMoneda} chico />
-      </View>
-      <SelectorFecha valor={fecha} onChange={setFecha} etiqueta="Fecha" />
-      <SelectorFecha valor={vence || fecha} onChange={setVence} etiqueta="Vence (opcional)" />
-      {!!vence && (
-        <Pressable onPress={() => { tap(); setVence(''); }} style={{ marginTop: -2, marginBottom: 8 }}>
-          <Text style={{ color: c.muted }}>Quitar vencimiento</Text>
-        </Pressable>
-      )}
-      <TextInput style={input} placeholder="Nota (opcional)" placeholderTextColor={c.muted} value={nota} onChangeText={setNota} />
+      <FormTarjeta>
+        <FormFila etiqueta={direccion === 'debo' ? 'A quién' : 'Quién'}>
+          <CampoFila placeholder={direccion === 'debo' ? 'Juan, Banco…' : 'Nombre'} value={nombre} onChangeText={setNombre} />
+        </FormFila>
+        <SelectorFecha enFila valor={fecha} onChange={setFecha} etiqueta="Fecha" />
+        <SelectorFecha enFila valor={vence || fecha} onChange={setVence} etiqueta="Vence" vacio={vence ? undefined : 'Sin vencimiento'} />
+        {!!vence && <FormFila etiqueta="Quitar vencimiento" onPress={() => setVence('')} />}
+        <FormFila etiqueta="Nota" ultimo>
+          <CampoFila placeholder="Opcional" value={nota} onChangeText={setNota} />
+        </FormFila>
+      </FormTarjeta>
       {!previa && (
-        <>
-          <Pressable onPress={() => { tap(); setConMov(!conMov); }} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-            <View style={{ width: 22, height: 22, borderRadius: 6, marginRight: 8, borderWidth: 2, borderColor: conMov ? c.accent : c.border, backgroundColor: conMov ? c.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{conMov && <Icono nombre="check" color={c.sobre} size={14} grosor={3} />}</View>
-            <Text style={{ color: c.text, flex: 1 }}>{direccion === 'debo' ? 'Ya recibí esa plata (suma a tu dinero)' : 'Ya les presté esa plata (resta de tu dinero)'}</Text>
+        <FormTarjeta>
+          <Pressable onPress={() => { tap(); setConMov(!conMov); }} accessibilityRole="checkbox" accessibilityState={{ checked: conMov }} style={{ flexDirection: 'row', alignItems: 'center', padding: 16 }}>
+            <View style={{ width: 22, height: 22, borderRadius: 6, marginRight: 10, borderWidth: 2, borderColor: conMov ? c.accent : c.border, backgroundColor: conMov ? c.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{conMov && <Icono nombre="check" color={c.sobre} size={14} grosor={3} />}</View>
+            <Text style={{ color: c.text, flex: 1 }}>{direccion === 'debo' ? 'Ya recibí esa plata' : 'Ya les presté esa plata'}</Text>
           </Pressable>
-          {conMov && <Metodos valor={metodo} onChange={setMetodo} />}
-        </>
+          {conMov && <View style={{ paddingHorizontal: 12, paddingBottom: 10 }}><Metodos valor={metodo} onChange={setMetodo} /></View>}
+        </FormTarjeta>
       )}
-      <Pressable onPress={guardar} style={{ backgroundColor: c.accent, borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 10 }}>
-        <Text style={{ color: c.sobre, fontWeight: '800' }}>Guardar</Text>
-      </Pressable>
-      <Pressable onPress={onListo} style={{ padding: 12, alignItems: 'center' }}><Text style={{ color: c.muted }}>Cancelar</Text></Pressable>
-    </Card>
+      <Boton titulo="Guardar" icono="check" onPress={guardar} />
+      <Pressable onPress={onListo} style={{ padding: 14, alignItems: 'center' }}><Text style={{ color: c.muted, fontWeight: '600' }}>Cancelar</Text></Pressable>
+    </View>
   );
 };
 
@@ -107,21 +107,20 @@ const FormularioPago = ({ r, onListo }: { r: ResumenDeuda; onListo: () => void }
     onListo();
   };
   return (
-    <View style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, marginTop: 10 }}>
-      <Text style={s.sub}>{debo ? 'Cuánto pagás' : 'Cuánto te pagaron'} ({deuda.moneda})</Text>
-      <TextInput style={{ ...input, backgroundColor: c.card, marginTop: 6 }} keyboardType="decimal-pad" value={monto} onChangeText={setMonto} placeholderTextColor={c.muted} />
+    <View style={{ backgroundColor: c.card2, borderRadius: radio.l, padding: 12, marginTop: 12 }}>
+      <MontoGrande valor={monto} onChange={setMonto} moneda={deuda.moneda} color={MORADO} etiqueta={debo ? 'Cuánto pagás' : 'Cuánto te pagaron'} autoFocus />
       <SelectorFecha valor={fecha} onChange={setFecha} etiqueta="Fecha" />
       <Text style={s.sub}>{debo ? 'Con qué pagás' : 'Dónde lo recibís'}</Text>
       <Metodos valor={metodo} onChange={setMetodo} />
-      <View style={{ flexDirection: 'row', gap: 16, marginTop: 8, alignItems: 'center' }}>
-        <Pressable onPress={guardar} style={{ backgroundColor: MORADO, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 16 }}><Text style={{ color: c.sobre, fontWeight: '800' }}>Registrar</Text></Pressable>
-        <Pressable onPress={onListo}><Text style={{ color: c.muted }}>Cancelar</Text></Pressable>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, alignItems: 'center' }}>
+        <View style={{ flex: 1 }}><Boton titulo="Registrar" color={MORADO} onPress={guardar} /></View>
+        <ChipAccion t="Cancelar" onPress={onListo} />
       </View>
     </View>
   );
 };
 
-const ItemDeuda = ({ r, onEditar }: { r: ResumenDeuda; onEditar: () => void }) => {
+const ItemDeuda = ({ r, onEditar, primero = false }: { r: ResumenDeuda; onEditar: () => void; primero?: boolean }) => {
   const { guardarDeuda, borrarDeuda } = useFinanzas();
   const [pagando, setPagando] = useState(false);
   const [abierta, setAbierta] = useState(false);
@@ -130,11 +129,12 @@ const ItemDeuda = ({ r, onEditar }: { r: ResumenDeuda; onEditar: () => void }) =
   const vencida = !r.saldada && !!deuda.vencimiento && deuda.vencimiento < hoyYmd();
   const pct = deuda.monto ? Math.min(100, (r.pagado / deuda.monto) * 100) : 0;
   return (
-    <View style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: c.border, opacity: deuda.activa ? 1 : 0.55 }}>
+    <View style={{ paddingVertical: 14, paddingHorizontal: 14, borderTopWidth: primero ? 0 : 1, borderTopColor: c.border, opacity: deuda.activa ? 1 : 0.55 }}>
       <Pressable onPress={() => { tap(); setAbierta(!abierta); }} style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.titulo}>{deuda.nombre}{r.saldada ? ' · saldada' : ''}</Text>
-          <Text style={[s.sub, vencida && { color: c.aviso }]}>
+        <CuadroIcono icono={r.saldada ? 'check' : 'usuario'} color={r.saldada ? c.ingreso : debo ? c.gasto : c.ingreso} />
+        <View style={{ flex: 1, marginLeft: 12, minWidth: 0 }}>
+          <Text style={s.titulo} numberOfLines={1}>{deuda.nombre}{r.saldada ? ' · saldada' : ''}</Text>
+          <Text style={[s.sub, vencida && { color: c.aviso }]} numberOfLines={1}>
             {vencida ? `Venció el ${fechaCorta(deuda.vencimiento!)}` : deuda.vencimiento && !r.saldada ? `Vence el ${fechaCorta(deuda.vencimiento)}` : `Desde ${fechaCorta(deuda.fecha)}`}
             {deuda.nota ? ` · ${deuda.nota}` : ''}
           </Text>
@@ -144,23 +144,23 @@ const ItemDeuda = ({ r, onEditar }: { r: ResumenDeuda; onEditar: () => void }) =
           <Text style={s.sub}>de {money(deuda.monto, deuda.moneda)}</Text>
         </View>
       </Pressable>
-      <View style={{ marginTop: 8 }}><Barra valor={pct} color={r.saldada ? c.ingreso : MORADO} /></View>
-      <Text style={[s.sub, { marginTop: 4 }]}>{debo ? 'Pagaste' : 'Te pagaron'} {money(r.pagado, deuda.moneda)} ({Math.round(pct)}%)</Text>
+      <BarraProgreso valor={pct} color={r.saldada ? c.ingreso : MORADO} etiqueta={`${debo ? 'Pagaste' : 'Te pagaron'} ${money(r.pagado, deuda.moneda)}`} />
 
-      {!r.saldada && !pagando && (
-        <Pressable onPress={() => { tap(); setPagando(true); }} accessibilityRole="button" style={{ marginTop: 10, minHeight: 44, borderRadius: radio.m, borderWidth: 1, borderColor: c.deuda, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: c.text, fontWeight: '700' }}>{debo ? 'Registrar un pago' : 'Registrar un cobro'}</Text>
-        </Pressable>
+      {!pagando && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+          {!r.saldada && <ChipAccion t={debo ? 'Registrar pago' : 'Registrar cobro'} icono="mas" color={MORADO} fuerte onPress={() => { tap(); setPagando(true); }} />}
+          <ChipAccion t={abierta ? 'Ocultar' : `Pagos (${r.pagos.length})`} onPress={() => { tap(); setAbierta(!abierta); }} />
+        </View>
       )}
       {pagando && <FormularioPago r={r} onListo={() => setPagando(false)} />}
 
       {abierta && (
         <View style={{ marginTop: 8 }}>
           {r.pagos.length === 0 ? <Text style={s.sub}>Todavía no hay pagos registrados.</Text> : r.pagos.map((m) => <Fila key={m.id} m={m} />)}
-          <View style={{ flexDirection: 'row', gap: 16, marginTop: 10, flexWrap: 'wrap' }}>
-            <Pressable onPress={() => { tap(); onEditar(); }}><Text style={{ color: c.accent, fontWeight: '700' }}>Editar</Text></Pressable>
-            <Pressable onPress={() => { tap(); guardarDeuda({ ...deuda, activa: !deuda.activa }); }}><Text style={{ color: c.muted }}>{deuda.activa ? 'Archivar' : 'Reactivar'}</Text></Pressable>
-            <Pressable onPress={async () => { if (await confirmar('¿Borrar la deuda?', `Se borra "${deuda.nombre}". Los movimientos que ya cargaste se conservan.`, 'Borrar')) borrarDeuda(deuda.id); }}><Text style={{ color: c.gasto }}>Borrar</Text></Pressable>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+            <ChipAccion t="Editar" icono="lapiz" color={c.accent} onPress={() => { tap(); onEditar(); }} />
+            <ChipAccion t={deuda.activa ? 'Archivar' : 'Reactivar'} onPress={() => { tap(); guardarDeuda({ ...deuda, activa: !deuda.activa }); }} />
+            <ChipAccion t="Borrar" icono="basura" color={c.gasto} onPress={async () => { tap(); if (await confirmar('¿Borrar la deuda?', `Se borra "${deuda.nombre}". Los movimientos que ya cargaste se conservan.`, 'Borrar')) borrarDeuda(deuda.id); }} />
           </View>
         </View>
       )}
@@ -177,8 +177,11 @@ export default function Deudas() {
   const hojaConectada = useFinanzas((st) => !!st.url && !st.nubeUid);
   if (hojaConectada) {
     return (
-      <View style={{ padding: 16, ...centrado(MAX_FORM) }}>
-        <Card><Text style={{ color: c.text }}>Las deudas todavía no funcionan con una hoja de Google conectada: la hoja no tiene dónde guardarlas. Desconectá la hoja en Ajustes o usá tu cuenta de Yuro.</Text></Card>
+      <View style={{ flex: 1, backgroundColor: c.bg }}>
+        <Encabezado titulo="Deudas" atras ancho={MAX_FORM} />
+        <View style={{ padding: 16, ...centrado(MAX_FORM) }}>
+          <Vacio icono="usuario" color={c.deuda} titulo="No disponible con Google Sheets" texto="La hoja no tiene dónde guardar deudas. Desconectala en Ajustes o usá tu cuenta de Yuro." />
+        </View>
       </View>
     );
   }
@@ -192,45 +195,44 @@ export default function Deudas() {
 
   return (
     <PantallaTeclado>
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
-      <Tip id="deudas-ayuda" emoji="🤝">
-        Cuando pedís o prestás plata no es un ingreso ni un gasto: es una deuda. Cargala acá y registrá cada pago; la plata mueve tu dinero pero no infla tus ingresos y gastos del mes.
-      </Tip>
+    <Encabezado titulo="Deudas" sub="Lo que debés y lo que te deben" atras ancho={MAX_FORM} />
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
       {form ? (
         <FormularioDeuda key={form === 'nueva' ? 'nueva' : form.id} previa={form === 'nueva' ? undefined : form} onListo={() => setForm(null)} />
       ) : (
         <>
-          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-            {(['debo', 'me_deben'] as const).map((d) => (
-              <Pressable key={d} onPress={() => { tap(); setDir(d); }} accessibilityRole="button" accessibilityState={{ selected: dir === d }}
-                style={{ flex: 1, backgroundColor: suave(d === 'debo' ? c.gasto : c.ingreso), borderRadius: radio.l, padding: 14, borderWidth: 1.5, borderColor: dir === d ? (d === 'debo' ? c.gasto : c.ingreso) : 'transparent' }}>
-                <Text style={{ color: c.muted, fontSize: 13 }}>{d === 'debo' ? 'Yo debo' : 'Me deben'}</Text>
-                <Text style={{ color: d === 'debo' ? c.gasto : c.ingreso, fontWeight: '700', fontSize: 20, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{money(total(d), vista)}</Text>
-                <Text style={{ color: c.muted, fontSize: 12, marginTop: 2 }}>{pendientes(d).length} {pendientes(d).length === 1 ? 'pendiente' : 'pendientes'}</Text>
-              </Pressable>
-            ))}
-          </View>
-          {activas.length > 0 && (
-            <View style={{ marginBottom: 12 }}>
-              <Segmentado opciones={[{ valor: 'debo', label: 'Lo que debo' }, { valor: 'me_deben', label: 'Lo que me deben' }]} valor={dir} onChange={setDir} color={c.deuda} />
+          {/* El número grande es el lado elegido; tocando el otro recuadro se cambia la lista */}
+          <Hero etiqueta={dir === 'debo' ? 'Debés en total' : 'Te deben en total'} valor={money(total(dir), vista)} color={dir === 'debo' ? c.gasto : c.ingreso}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {(['debo', 'me_deben'] as const).map((d) => {
+                const col = d === 'debo' ? c.gasto : c.ingreso;
+                return (
+                  <Pressable key={d} onPress={() => { tap(); setDir(d); }} accessibilityRole="button" accessibilityState={{ selected: dir === d }}
+                    style={{ flex: 1, borderRadius: radio.m, padding: 10, backgroundColor: dir === d ? suave(col, '26') : 'transparent', borderWidth: 1, borderColor: dir === d ? col : c.border }}>
+                    <Text style={{ color: c.muted, fontSize: 13 }}>{d === 'debo' ? 'Yo debo' : 'Me deben'}</Text>
+                    <Text style={{ color: col, fontWeight: '800', fontSize: 17, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{money(total(d), vista)}</Text>
+                    <Text style={{ color: c.muted, fontSize: 12, marginTop: 2 }}>{pendientes(d).length} {pendientes(d).length === 1 ? 'pendiente' : 'pendientes'}</Text>
+                  </Pressable>
+                );
+              })}
             </View>
-          )}
+          </Hero>
+          <Tip id="deudas-ayuda" emoji="🤝">Pedir o prestar plata no es ingreso ni gasto: mueve tu dinero pero no infla tus números del mes.</Tip>
         </>
       )}
 
-      {lista(dir).length > 0 && (
-        <Card>
-          {lista(dir).map((r) => <ItemDeuda key={r.deuda.id} r={r} onEditar={() => editar(r)} />)}
-        </Card>
+      {!form && lista(dir).length > 0 && (
+        <GrupoLista titulo={dir === 'debo' ? 'Lo que debo' : 'Lo que me deben'} total={`${lista(dir).length}`}>
+          {lista(dir).map((r, i) => <ItemDeuda key={r.deuda.id} r={r} onEditar={() => editar(r)} primero={!i} />)}
+        </GrupoLista>
       )}
-      {activas.length === 0 && !form && <Vacio icono="usuario" color={c.deuda} titulo="No tenés deudas cargadas" texto="Anotá lo que debés o lo que te deben y registrá cada pago." />}
+      {activas.length === 0 && !form && <Vacio icono="usuario" color={c.deuda} titulo="No tenés deudas cargadas" texto="Anotá lo que debés o te deben y registrá cada pago." />}
       {activas.length > 0 && lista(dir).length === 0 && !form && <Vacio icono="check" color={c.ingreso} titulo={dir === 'debo' ? 'No le debés a nadie' : 'Nadie te debe'} />}
 
-      {archivo.length > 0 && (
-        <Card>
-          <Pressable onPress={() => { tap(); setArchivadas(!archivadas); }}><Text style={s.sub}>{archivadas ? '▾' : '▸'} Archivadas ({archivo.length})</Text></Pressable>
-          {archivadas && archivo.map((r) => <ItemDeuda key={r.deuda.id} r={r} onEditar={() => editar(r)} />)}
-        </Card>
+      {!form && archivo.length > 0 && (
+        <GrupoLista titulo="Archivadas" accion={archivadas ? 'Ocultar' : `Ver (${archivo.length})`} onAccion={() => setArchivadas(!archivadas)} sinTarjeta={!archivadas}>
+          {archivadas ? archivo.map((r, i) => <ItemDeuda key={r.deuda.id} r={r} onEditar={() => editar(r)} primero={!i} />) : null}
+        </GrupoLista>
       )}
     </ScrollView>
     {!form && (
