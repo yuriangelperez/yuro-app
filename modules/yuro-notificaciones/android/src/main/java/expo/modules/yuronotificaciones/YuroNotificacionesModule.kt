@@ -5,16 +5,20 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import android.util.Base64
 import expo.modules.interfaces.permissions.Permissions
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.ByteArrayOutputStream
 
 class YuroNotificacionesModule : Module() {
   private val context: Context
@@ -70,6 +74,43 @@ class YuroNotificacionesModule : Module() {
         promise.resolve(true)
       } else {
         Permissions.askForPermissionsWithPermissionsManager(appContext.permissions, promise, Manifest.permission.POST_NOTIFICATIONS)
+      }
+    }
+
+    // Apps con ícono en el lanzador (las que el usuario reconoce), sin Yuro, ordenadas por nombre. Solo nombre y paquete: nada más sale de acá.
+    AsyncFunction("appsInstaladas") {
+      try {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val encontradas = if (Build.VERSION.SDK_INT >= 33) {
+          pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+          pm.queryIntentActivities(intent, 0) // deprecado desde la API 33, pero es el único que existe antes
+        }
+        encontradas
+          .filter { it.activityInfo.packageName != context.packageName }
+          .distinctBy { it.activityInfo.packageName }
+          .map { mapOf("paquete" to it.activityInfo.packageName, "nombre" to it.loadLabel(pm).toString()) }
+          .sortedBy { (it["nombre"] ?: "").lowercase() }
+      } catch (e: Exception) {
+        emptyList<Map<String, String>>()
+      }
+    }
+
+    // Ícono de una app como PNG de 96x96 en base64 (sin prefijo), o null si no se encuentra
+    AsyncFunction("iconoApp") { paquete: String ->
+      try {
+        val drawable = context.packageManager.getApplicationIcon(paquete)
+        val lado = 96
+        val bitmap = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
+        val lienzo = Canvas(bitmap)
+        drawable.setBounds(0, 0, lado, lado)
+        drawable.draw(lienzo)
+        val salida = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, salida)
+        Base64.encodeToString(salida.toByteArray(), Base64.NO_WRAP)
+      } catch (e: Exception) {
+        null
       }
     }
 

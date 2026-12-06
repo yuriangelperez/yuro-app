@@ -11,7 +11,7 @@ import { sugerirCategoria } from './reglas';
 import { useFinanzas } from './store';
 import { c, catInfo, radio, suave } from './theme';
 import { Avatar, centrado, CuadroIcono, Hoja, LogoApp, s, sinCategoria, tap } from './ui';
-import { MESES, etiquetaMes, hoyYmd, mesActual, money, sumaMes, ymdMenos } from './util';
+import { MESES, etiquetaMes, hoyYmd, mesActual, money, norm, sumaMes, ymdMenos } from './util';
 
 // Piezas del Inicio del rediseño: saludo, "se anotaron solos hoy" y la primera sugerencia de la IA.
 
@@ -75,15 +75,12 @@ export type Acceso = { id: string; t: string; icono: NombreIcono; color: string;
 export const ACCESOS: Acceso[] = [
   { id: 'planificados', t: 'Planificados', icono: 'calendario', color: c.transferencia, ruta: '/planificados' },
   { id: 'deudas', t: 'Deudas', icono: 'usuario', color: c.deuda, ruta: '/deudas' },
-  { id: 'reservas', t: 'Reservas', icono: 'carpeta', color: c.reserva, ruta: '/reservas' },
   { id: 'cuotas', t: 'Cuotas', icono: 'cuota', color: c.aviso, ruta: '/cuotas' },
   { id: 'ahorros', t: 'Ahorros', icono: 'ahorro', color: c.ahorro, ruta: '/ahorros' },
   { id: 'presupuestos', t: 'Presupuestos', icono: 'objetivo', color: c.accent, ruta: '/presupuestos' },
   { id: 'recurrentes', t: 'Recurrentes', icono: 'repetir', color: c.ingreso, ruta: '/recurrentes' },
   { id: 'cuentas', t: 'Cuentas', icono: 'banco', color: c.transferencia, ruta: '/cuentas' },
   { id: 'patrimonio', t: 'Patrimonio', icono: 'tendencia', color: c.ingreso, ruta: '/patrimonio' },
-  { id: 'saldos', t: 'Saldos', icono: 'moneda', color: c.ahorro, ruta: '/saldos' },
-  { id: 'efectivo', t: 'Efectivo', icono: 'billete', color: c.ingreso, ruta: '/efectivo' },
   { id: 'importar', t: 'Importar', icono: 'bajar', color: c.muted, ruta: '/importar' },
   { id: 'reglas', t: 'Reglas', icono: 'filtro', color: c.ia, ruta: '/reglas' },
   { id: 'calculadora', t: 'Calculadora', icono: 'calculadora', color: c.muted, ruta: '/calculadora' },
@@ -92,7 +89,7 @@ export const ACCESOS: Acceso[] = [
   { id: 'plata', t: 'Tu plata', icono: 'billetera', color: c.ahorro, ruta: '/plata' },
   { id: 'avisos', t: 'Lectura de avisos', icono: 'campana', color: c.ia, ruta: '/avisos' },
 ];
-export const ACCESOS_DEFECTO = ['planificados', 'deudas', 'reservas', 'cuotas', 'ahorros'];
+export const ACCESOS_DEFECTO = ['planificados', 'deudas', 'cuotas', 'ahorros'];
 
 const Atajo = ({ icono, color, t, onPress }: { icono: NombreIcono; color: string; t: string; onPress: () => void }) => (
   <Pressable onPress={() => { tap(); onPress(); }} accessibilityRole="button" accessibilityLabel={t}
@@ -220,7 +217,9 @@ export const SugerenciaInicio = () => {
     const movs = new Map(todos.map((m) => [m.id, m]));
     return sugerencias.flatMap((sug) => {
       const m = movs.get(sug.id);
-      return m && (sug.tipo === 'Transferencia' ? !!sug.cuentaContraria : !!sug.categoria) ? [{ sug, m }] : [];
+      // Se descartan las que ya se cumplieron (ej. la categoría se puso sola después): no tiene sentido "pasar a Transporte" algo que ya está en Transporte
+      const yaEsta = sug.tipo === 'Transferencia' ? m?.tipo === 'Transferencia' : !!m && m.tipo === sug.tipo && norm(m.categoria) === norm(sug.categoria);
+      return m && !yaEsta && (sug.tipo === 'Transferencia' ? !!sug.cuentaContraria : !!sug.categoria) ? [{ sug, m }] : [];
     });
   }, [sugerencias, todos]);
   // Sin categoría de los últimos 30 días (sin repetir el que ya tiene sugerencia de la IA), con su propuesta si la hay

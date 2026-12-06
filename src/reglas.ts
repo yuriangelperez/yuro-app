@@ -26,18 +26,64 @@ export const aplicables = (reglas: Regla[], movs: Movimiento[], desde: string, h
     return regla ? [{ m, regla }] : [];
   });
 
-// Categoría sugerida sin IA para un movimiento sin categoría: primero una regla tuya y, si no hay,
-// la categoría que más usaste antes con el mismo concepto (mismo tipo). null si no hay pista.
-export const sugerirCategoria = (m: Movimiento, reglas: Regla[], historial: Movimiento[]): string | null => {
+// Palabras de comercios conocidos → categoría por defecto (solo egresos). Con "~" al final cuenta como prefijo ("pizz~" → pizzería).
+// Sin "~" la palabra tiene que estar entera: así "dia" no se confunde con "medialunas".
+export const CATEGORIA_POR_PALABRA: Record<string, string[]> = {
+  Comida: ['kfc', 'mcdonald~', 'burger king', 'mostaza', 'starbucks', 'havanna', 'cafe', 'pizz~', 'empanad~', 'sushi', 'helad~', 'grido', 'freddo', 'pedidosya', 'rappi', 'carrefour', 'coto', 'jumbo', 'disco', 'dia', 'changomas', 'vea', 'supermercado~', 'almacen', 'verduleria', 'panaderia', 'carniceria'],
+  Transporte: ['uber', 'cabify', 'didi', 'sube', 'ypf', 'shell', 'axion', 'puma', 'peaje~', 'estacionamiento'],
+  Suscripción: ['netflix', 'spotify', 'disney~', 'hbo', 'youtube', 'prime video', 'amazon prime', 'icloud', 'apple.com', 'google one', 'chatgpt', 'openai', 'steam', 'crunchyroll', 'paramount~', 'star+'],
+  Servicios: ['edenor', 'edesur', 'metrogas', 'naturgy', 'aysa', 'movistar', 'claro', 'telecentro', 'fibertel', 'flow', 'abl', 'municipalidad'],
+  Animales: ['veterinaria~', 'puppis', 'mascota~', 'pet shop'],
+};
+const escapar = (p: string) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const REGEX_PALABRA = Object.entries(CATEGORIA_POR_PALABRA).flatMap(([cat, ps]) => ps.map((p) => {
+  const prefijo = p.endsWith('~');
+  return { cat, re: new RegExp(`(?<![a-z0-9])${escapar(prefijo ? p.slice(0, -1) : norm(p))}${prefijo ? '' : '(?![a-z0-9])'}`) };
+}));
+
+// Primera palabra del comercio (≥3 letras) para reconocer "KFC Tom" y "KFC Palermo" como el mismo lugar; las genéricas no sirven de clave
+const GENERICAS = new Set(['pago', 'cobro', 'compra', 'ingreso', 'transferencia', 'consumo']);
+export const claveComercio = (concepto: string): string => { const w = palabraDe(concepto).split(' ')[0] ?? ''; return GENERICAS.has(w) ? '' : w; };
+const primera = claveComercio;
+
+type Pista = { concepto: string; tipo: Movimiento['tipo']; pista?: string };
+
+// Categoría sin IA para un movimiento sin categoría, en orden: regla tuya → lo que más usaste con el mismo comercio (mismo tipo)
+// → diccionario de comercios conocidos (solo egresos y solo si tenés esa categoría). null si no hay pista.
+export const categoriaAutomatica = (m: Pista, reglas: Regla[], historial: Movimiento[], categorias: string[]): string | null => {
   const regla = buscarRegla(reglas, m.concepto);
   if (regla?.categoria) return regla.categoria;
   const c = norm(m.concepto);
-  if (!c) return null;
-  const cuenta: Record<string, number> = {};
-  for (const x of historial) {
-    if (x.id === m.id || x.tipo !== m.tipo || !x.categoria || norm(x.concepto) !== c) continue;
-    cuenta[x.categoria] = (cuenta[x.categoria] ?? 0) + 1;
+  const clave = palabraDe(m.concepto);
+  const ini = primera(m.concepto);
+  if (c) {
+    const cuenta = (iguales: (x: Movimiento) => boolean) => {
+      const n: Record<string, number> = {};
+      for (const x of historial) if (x.tipo === m.tipo && x.categoria && iguales(x)) n[x.categoria] = (n[x.categoria] ?? 0) + 1;
+      return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    };
+    const hist = cuenta((x) => norm(x.concepto) === c) ?? (clave ? cuenta((x) => palabraDe(x.concepto) === clave) : null) ?? (ini ? cuenta((x) => primera(x.concepto) === ini) : null);
+    if (hist) return hist;
   }
-  const [mejor] = Object.entries(cuenta).sort((a, b) => b[1] - a[1]);
-  return mejor?.[0] ?? null;
+  if (m.tipo !== 'Egreso') return null;
+  const texto = norm(`${m.concepto} ${m.pista ?? ''}`);
+  const hallada = REGEX_PALABRA.find(({ re }) => re.test(texto))?.cat;
+  return (hallada && categorias.find((x) => norm(x) === norm(hallada))) || null;
+};
+
+// Compatibilidad: sugerencia para un movimiento ya cargado (sin diccionario de categorías propias)
+export const sugerirCategoria = (m: Movimiento, reglas: Regla[], historial: Movimiento[]): string | null =>
+  categoriaAutomatica(m, reglas, historial.filter((x) => x.id !== m.id), []);
+
+const AUTOMATICOS = new Set(['notificacion', 'mercadopago', 'importacion']);
+
+// Movimientos ya ocurridos, sin categoría, que se pueden clasificar solos. Los que llegaron solos (notificación, Mercado Pago, importación)
+// usan todo (reglas, historial, diccionario); los cargados a mano solo las reglas, como siempre.
+export const autoCategorizables = (movs: Movimiento[], reglas: Regla[], categorias: string[], desde: string, hoy: string) => {
+  const historial = movs.filter((x) => x.categoria);
+  return movs.flatMap((m) => {
+    if ((m.tipo !== 'Ingreso' && m.tipo !== 'Egreso') || m.categoria || m.fecha < desde || m.fecha > hoy) return [];
+    const categoria = AUTOMATICOS.has(m.origen ?? '') ? categoriaAutomatica(m, reglas, historial, categorias) : buscarRegla(reglas, m.concepto)?.categoria || null;
+    return categoria ? [{ m, categoria }] : [];
+  });
 };

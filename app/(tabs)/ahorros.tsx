@@ -1,10 +1,11 @@
 import { Link, router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { AHORRO_GENERAL, ahorrosPorNombre } from '../../src/ahorros';
 import { convertir, saldosAl, useConversor, useFinanzas } from '../../src/store';
 import { c } from '../../src/theme';
 import type { Moneda } from '../../src/types';
-import { Barra, BarraAccion, Boton, Card, Columnas, Encabezado, Fila, Hero, Vacio, MesSelector, SelectorMoneda, Tip, Titulo, centrado, s, tap, useLayout } from '../../src/ui';
+import { Barra, BarraAccion, Boton, Card, Chip, Columnas, Encabezado, Fila, Hero, Vacio, MesSelector, SelectorMoneda, Tip, Titulo, centrado, s, tap, useLayout } from '../../src/ui';
 import { MESES, masReciente, mesActual, money, moneyCorto, parseMonto, pct, sumaMes, yaPaso, hoyYmd } from '../../src/util';
 import { Icono } from '../../src/iconos';
 
@@ -51,6 +52,17 @@ export default function Ahorros() {
   const { porAnio, saldosIniciales, ahorrosIniciales, metaAhorro, cotizaciones, sincronizando, sincronizar, setMonedaVista } = useFinanzas();
   const { vista, conv } = useConversor();
   const [editandoMeta, setEditandoMeta] = useState(false);
+  const [creandoAhorro, setCreandoAhorro] = useState(false);
+  const [nombreNuevo, setNombreNuevo] = useState('');
+  const misAhorros = useMemo(() => ahorrosPorNombre(Object.values(porAnio).flat(), hoyYmd()), [porAnio]);
+  const empezarAhorro = () => {
+    const n = nombreNuevo.trim();
+    if (!n) return;
+    tap();
+    setCreandoAhorro(false);
+    setNombreNuevo('');
+    router.push({ pathname: '/nuevo', params: { tipo: 'Ahorro', categoria: n === AHORRO_GENERAL ? '' : n } });
+  };
   const $ = (n: number) => money(vista === 'ARS' ? Math.round(n) : n, vista);
   // Ahorro programado (fecha futura) acumulado hasta un mes dado, arrastrando entre años.
   const ahorroProgramadoHasta = (hastaYm: string) =>
@@ -139,10 +151,54 @@ export default function Ahorros() {
               </View>
             )}
             {totalConProg === 0 && <Text style={{ color: c.muted }}>Todavía no registraste ahorros. Empezá con el botón de abajo.</Text>}
-            <Link href="/saldos" asChild>
+            <Link href="/cuentas?ver=moneda" asChild>
               <Pressable onPress={() => tap()} style={{ minHeight: 36, justifyContent: 'center' }}><Text style={{ color: c.accent, fontWeight: '700' }}>¿No coincide? Ajustar lo ahorrado ›</Text></Pressable>
             </Link>
           </Hero>
+
+          {/* Ahorros con nombre: sumar o retirar de cada uno */}
+          <Card>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+              <View style={{ flex: 1 }}><Titulo t="Tus ahorros" sub="Separá la plata por objetivo y retirala cuando la necesites" /></View>
+              {!creandoAhorro && <Pressable onPress={() => { tap(); setCreandoAhorro(true); }} hitSlop={10}><Text style={{ color: c.accent, fontWeight: '700' }}>Nuevo ahorro</Text></Pressable>}
+            </View>
+            {creandoAhorro && (
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                <TextInput style={{ flex: 1, backgroundColor: c.card2, color: c.text, borderRadius: 12, padding: 10, fontSize: 16 }} placeholder="Nombre (ej. Viaje, Emergencias)" placeholderTextColor={c.muted} value={nombreNuevo} onChangeText={setNombreNuevo} autoFocus />
+                <Pressable onPress={empezarAhorro} style={{ backgroundColor: nombreNuevo.trim() ? c.ahorro : c.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12 }}>
+                  <Text style={{ color: nombreNuevo.trim() ? c.sobre : c.muted, fontWeight: '700' }}>Seguir</Text>
+                </Pressable>
+              </View>
+            )}
+            {misAhorros.length === 0 && !creandoAhorro && <Text style={[s.sub, { marginTop: 8 }]}>Todavía no tenés ahorros con nombre. Creá uno con “Nuevo ahorro”.</Text>}
+            {misAhorros.map((x) => {
+              const monedas = (['ARS', 'USD', 'USDT'] as Moneda[]).filter((mo) => x.porMoneda[mo] !== 0);
+              const conSaldo = monedas.filter((mo) => x.porMoneda[mo] > 0);
+              const abrir = (retiro?: Moneda) => { tap(); router.push({ pathname: '/nuevo', params: { tipo: 'Ahorro', ...(x.nombre !== AHORRO_GENERAL ? { categoria: x.nombre } : {}), ...(retiro ? { retiro: '1', moneda: retiro } : {}) } }); };
+              return (
+                <View key={x.nombre} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border, marginTop: 8 }}>
+                  <Text style={{ color: c.text, fontWeight: '700', fontSize: 15 }}>{x.nombre}</Text>
+                  {monedas.length === 0 && <Text style={{ color: c.muted, marginTop: 2 }}>{money(0, 'ARS')}</Text>}
+                  {monedas.map((mo) => {
+                    const aprox = mo !== 'ARS' ? conv(x.porMoneda[mo], mo) : null;
+                    return (
+                      <View key={mo} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+                        <Text style={{ color: c.ahorro, fontWeight: '700', flex: 1 }}>{money(x.porMoneda[mo], mo)}</Text>
+                        {aprox != null && cotizaciones[mo as 'USD' | 'USDT'] > 0 && <Text style={{ color: c.muted, fontSize: 12 }}>≈ {money(Math.round(aprox), 'ARS')}</Text>}
+                      </View>
+                    );
+                  })}
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 }}>
+                    <Chip label="Sumar" on color={c.ahorro} onPress={() => abrir()} />
+                    {conSaldo.map((mo) => <Chip key={mo} label={conSaldo.length > 1 ? `Retirar ${BANDERA[mo]}` : 'Retirar'} on={false} color={c.ahorro} onPress={() => abrir(mo)} />)}
+                  </View>
+                </View>
+              );
+            })}
+          </Card>
+          <Tip id="ahorros-nombres" emoji="🐷">
+            Cada ahorro lleva su propio nombre. Si retirás plata, vuelve a tu dinero libre: no cuenta como ingreso.
+          </Tip>
 
           {/* Meta */}
           <Card>

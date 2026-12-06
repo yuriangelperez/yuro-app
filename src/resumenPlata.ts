@@ -1,11 +1,11 @@
 import { useMemo } from 'react';
 import { calcularCuotas } from './cuotas';
 import type { NombreIcono } from './iconos';
-import { convertir, saldosAl, saldosPorCuenta, useAgenda, useConversor, useFinanzas, useMovimientosMes, useReservas, useResumenDeudas } from './store';
+import { convertir, saldosAl, saldosPorCuenta, useAgenda, useConversor, useFinanzas, useMovimientosMes, useResumenDeudas } from './store';
 import { c } from './theme';
 import { hoyYmd } from './util';
 
-// "Resumen de tu plata": un dato por tema (dinero total, efectivo, reservas, cuotas, deudas, por pagar, fijos y presupuesto),
+// "Resumen de tu plata": un dato por tema (dinero total, efectivo, cuotas, deudas, por pagar, fijos y presupuesto),
 // en la moneda de vista. Lo usan la pantalla /plata y la tarjeta opcional del Inicio (oculta por defecto).
 // extra: un segundo monto para el subtítulo (digital, lo que falta de cuotas, lo que te deben, el tope); lo formatea subPlata.
 export type DatoPlata = { id: string; icono: NombreIcono; color: string; t: string; valor: number | null; sub: string; ruta: string; rojo?: boolean; extra?: number | null };
@@ -14,7 +14,6 @@ export const useResumenPlata = (): DatoPlata[] => {
   const { porAnio, saldosIniciales, ahorrosIniciales, cuentas, recurrentes, presupuestos } = useFinanzas();
   const { mes, movimientos } = useMovimientosMes();
   const { vista, cot, conv, puede } = useConversor();
-  const reservas = useReservas();
   const deudas = useResumenDeudas().filter((r) => r.deuda.activa && !r.saldada);
   const agenda = useAgenda();
   return useMemo(() => {
@@ -29,7 +28,6 @@ export const useResumenPlata = (): DatoPlata[] => {
       const v = conv(porCuenta.get(x.id)?.[x.moneda] ?? 0, x.moneda);
       if (x.tipo === 'cash') efectivo += v; else digital += v;
     }
-    const reservado = r2(reservas.filter((e) => puede(e.reserva.moneda)).reduce((a, e) => a + conv(Math.max(e.queda, 0), e.reserva.moneda), 0));
     const cuotas = calcularCuotas(Object.values(porAnio).flat(), mes);
     const cuotasMes = r2([...cuotas.delMes, ...cuotas.porCargar].filter((p) => puede(p.moneda)).reduce((t, p) => t + conv(p.cuota, p.moneda), 0));
     const cuotasFalta = r2(cuotas.activas.filter((p) => puede(p.moneda)).reduce((t, p) => t + conv(p.deuda, p.moneda), 0));
@@ -45,9 +43,8 @@ export const useResumenPlata = (): DatoPlata[] => {
     const topes = Object.entries(presupuestos).map(([cat, p]) => ({ tope: convertir(p.monto, p.moneda, vista, cot), g: gastado[cat] ?? 0 })).filter((p): p is { tope: number; g: number } => p.tope !== null && p.tope > 0);
     const tope = r2(topes.reduce((a, p) => a + p.tope, 0)), usado = r2(topes.reduce((a, p) => a + p.g, 0));
     const datos: Omit<DatoPlata, 'extra'>[] = [
-      { id: 'total', icono: 'moneda', color: c.ahorro, t: 'Dinero total', valor: total, sub: 'En todas tus monedas', ruta: '/saldos', rojo: total < 0 },
-      { id: 'efectivo', icono: 'billete', color: c.ingreso, t: 'Efectivo', valor: r2(efectivo), sub: '', ruta: '/efectivo' },
-      { id: 'reservas', icono: 'carpeta', color: c.reserva, t: 'Reservas', valor: reservado, sub: reservas.length ? `${reservas.length} ${reservas.length === 1 ? 'reserva' : 'reservas'}` : 'Separá plata para algo', ruta: '/reservas' },
+      { id: 'total', icono: 'moneda', color: c.ahorro, t: 'Dinero total', valor: total, sub: 'En todas tus monedas', ruta: '/cuentas?ver=moneda', rojo: total < 0 },
+      { id: 'efectivo', icono: 'billete', color: c.ingreso, t: 'Efectivo', valor: r2(efectivo), sub: '', ruta: '/cuentas' },
       { id: 'cuotas', icono: 'cuota', color: c.aviso, t: 'Cuotas del mes', valor: cuotasMes, sub: 'Sin cuotas', ruta: '/cuotas' },
       { id: 'debo', icono: 'usuario', color: c.deuda, t: 'Debés', valor: suma('debo'), sub: '', ruta: '/deudas' },
       { id: 'porpagar', icono: 'calendario', color: c.transferencia, t: 'Por pagar este mes', valor: porPagar, sub: agenda.length ? `${cumplidos} de ${agenda.length} cumplidos` : 'Sin planificados', ruta: '/planificados' },
@@ -58,7 +55,7 @@ export const useResumenPlata = (): DatoPlata[] => {
       ...d,
       extra: d.id === 'efectivo' ? r2(digital) : d.id === 'cuotas' && cuotas.planes.length ? cuotasFalta : d.id === 'debo' ? suma('me_deben') : d.id === 'presupuesto' && topes.length ? tope : null,
     }));
-  }, [porAnio, saldosIniciales, ahorrosIniciales, cuentas, recurrentes, presupuestos, mes, movimientos, vista, cot, reservas, deudas, agenda]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [porAnio, saldosIniciales, ahorrosIniciales, cuentas, recurrentes, presupuestos, mes, movimientos, vista, cot, deudas, agenda]); // eslint-disable-line react-hooks/exhaustive-deps
 };
 
 // Subtítulo final de cada dato, con el segundo monto ya formateado por quien lo muestra.

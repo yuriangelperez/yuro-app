@@ -10,10 +10,7 @@ export default function Mas() {
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 120, ...centrado(680) }}>
       <MenuGrupo titulo="Plata">
         <MenuItem emoji="billetera" color={c.ahorro} titulo="Resumen de tu plata" sub="Un dato por tema, en una sola vista" ruta="/plata" />
-        <MenuItem emoji="banco" color={c.transferencia} titulo="Cuentas" sub="Bancos, billeteras y efectivo" ruta="/cuentas" />
-        <MenuItem emoji="carpeta" color={c.reserva} titulo="Reservas" sub="Plata apartada para un fin" ruta="/reservas" />
-        <MenuItem emoji="moneda" color={c.ahorro} titulo="Saldos" sub="Con cuánto empezaste el año" ruta="/saldos" />
-        <MenuItem emoji="billete" color={c.ingreso} titulo="Efectivo y digital" sub="Cuánto tenés en cada lugar" ruta="/efectivo" />
+        <MenuItem emoji="banco" color={c.transferencia} titulo="Cuentas" sub="Bancos, billeteras, efectivo y saldos" ruta="/cuentas" />
         <MenuItem emoji="tendencia" color={c.ingreso} titulo="Patrimonio" sub="Cómo evoluciona todo lo que tenés" ruta="/patrimonio" ultimo />
       </MenuGrupo>
       <MenuGrupo titulo="Planificación">

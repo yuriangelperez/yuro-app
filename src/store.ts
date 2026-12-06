@@ -4,15 +4,15 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { type DatosNube, esUuid, nube, nuevoId, requiereSesion } from './nube';
 import { type Deuda, type ResumenDeuda, resumenDeuda } from './deudas';
-import { type ProveedorIA, type SugerenciaIA, URL_OLLAMA } from './ia';
+import type { SugerenciaIA } from './ia';
 import { emparejar, type Planificado } from './planificados';
-import { aplicables, buscarRegla, type Regla } from './reglas';
+import { autoCategorizables, buscarRegla, type Regla } from './reglas';
 import { type EstadoReserva, estadosReservas, type Reserva } from './reservas';
 import { ajustesParaConservarSaldos, fueraDelMes, problemasDeDatos } from './mantenimiento';
 import { calcularAgenda, type ItemAgenda, recurrenteOmitido } from './agenda';
 import { type Frecuencia, faltaCargar, fechasDelMes } from './recurrentes';
 import { aTransferencia, type Entrante } from './entrantes';
-import { type DepositoReserva, detectarDepositosReserva, detectarTransferencias, type ParTransferencia } from './transferencias';
+import { type DepositoReserva, detectarDepositosReserva, detectarTransferencias, type ParTransferencia, unirPropias } from './transferencias';
 import { type Cuenta, type ProveedorPropio, proveedorDe, tipoSugerido } from './proveedores';
 import { sheets } from './sheets';
 import { CATEGORIAS, CATEGORIAS2, claveCategoria, type EstiloCategoria, setEstilosCategoria } from './theme';
@@ -105,6 +105,7 @@ interface State {
   entrantes: Entrante[]; // plata que entró desde otra cuenta tuya, esperando que digas de cuál (solo en este dispositivo)
   entranteFoco: string | null; // el que abriste desde la notificación: se pregunta primero (no se guarda)
   responderEntrante: (movId: string, origenId: string | null) => Promise<void>; // con origen pasa a Transferencia; null = "es un ingreso"
+  unirTransferenciasPropias: () => Promise<number>; // une el egreso de Mercado Pago con el aviso del banco destino en una sola Transferencia
   convertirEnDeposito: (d: DepositoReserva) => Promise<void>; // un "gasto de reserva" pasa a ser una transferencia hacia esa reserva
   convertirEnTransferencia: (par: ParTransferencia) => Promise<void>; // reemplaza el gasto y el ingreso por una sola transferencia
   deudas: Deuda[]; // lo que debés y lo que te deben
@@ -114,17 +115,12 @@ interface State {
   pagarDeuda: (id: string, p: { monto: number; fecha: string; metodo: string }) => Promise<void>;
   iaActiva: boolean; // el asistente de IA es opcional y empieza apagado
   setIaActiva: (v: boolean) => void;
-  iaProveedor: ProveedorIA; // 'ollama' (tu compu) o 'gemini' (Google AI Studio, gratis)
-  setIaProveedor: (p: ProveedorIA) => void;
-  iaUrl: string; // dónde corre tu Ollama
-  iaModelo: string;
-  setIaConfig: (url: string, modelo: string) => void;
   sugerenciasIA: SugerenciaIA[];
   iaVistos: string[]; // movimientos que ya se mandaron a revisar (no se repiten)
   setSugerenciasIA: (s: SugerenciaIA[], vistos: string[]) => void;
   descartarSugerenciaIA: (id: string) => void;
   aplicarSugerenciaIA: (s: SugerenciaIA, nombre?: string) => Promise<'ok' | 'sin-cuentas'>; // nombre: cómo querés llamar al movimiento (opcional)
-  reservas: Reserva[]; // plata apartada dentro de una cuenta para un fin (no cambia el saldo)
+  reservas: Reserva[]; // plata apartada dentro de una cuenta para un fin (no cambia el saldo). La pantalla se quitó, pero los datos se conservan
   guardarReserva: (r: Omit<Reserva, 'id' | 'activa' | 'desde'> & { id?: string; activa?: boolean; desde?: string }) => Promise<Reserva>;
   borrarReserva: (id: string) => Promise<void>;
   reglas: Regla[]; // "si el concepto tiene X, es categoría Y"
@@ -255,9 +251,8 @@ export const useFinanzas = create<State>()(
       },
       aplicarReglas: async () => {
         const { reglas, porAnio } = get();
-        if (!reglas.length) return 0;
-        const hallados = aplicables(reglas, Object.values(porAnio).flat(), ymdMenos(90), hoyYmd());
-        if (hallados.length) await get().guardar(...hallados.map(({ m, regla }) => ({ ...m, categoria: regla.categoria, categoria2: m.categoria2 || regla.categoria2 })));
+        const hallados = autoCategorizables(Object.values(porAnio).flat(), reglas, categoriasActuales(), ymdMenos(90), hoyYmd());
+        if (hallados.length) await get().guardar(...hallados.map(({ m, categoria }) => ({ ...m, categoria, categoria2: m.categoria2 || buscarRegla(reglas, m.concepto)?.categoria2 || '' })));
         return hallados.length;
       },
       reservas: [],
@@ -274,11 +269,6 @@ export const useFinanzas = create<State>()(
       },
       iaActiva: false,
       setIaActiva: (iaActiva) => set({ iaActiva }),
-      iaProveedor: 'ollama',
-      setIaProveedor: (iaProveedor) => set({ iaProveedor }),
-      iaUrl: URL_OLLAMA,
-      iaModelo: '',
-      setIaConfig: (iaUrl, iaModelo) => set({ iaUrl: iaUrl.trim(), iaModelo: iaModelo.trim() }),
       sugerenciasIA: [],
       iaVistos: [],
       setSugerenciasIA: (nuevas, vistos) => set((s) => ({ sugerenciasIA: [...s.sugerenciasIA.filter((x) => !nuevas.some((n) => n.id === x.id)), ...nuevas], iaVistos: [...new Set([...s.iaVistos, ...vistos])].slice(-2000) })),
@@ -336,6 +326,29 @@ export const useFinanzas = create<State>()(
         const origen = get().cuentas.find((x) => x.id === origenId);
         if (!m || !origen) return;
         await get().guardar(aTransferencia(m, origen, get().cuentas.find((x) => x.id === m.cuentaId)));
+      },
+      unirTransferenciasPropias: async () => {
+        if (get().url && !get().nubeUid) return 0; // la hoja de Google no tiene tipo Transferencia
+        const { cuentas, entrantes } = get();
+        const pares = unirPropias(Object.values(get().porAnio).flat(), entrantes);
+        let unidas = 0;
+        for (const { egreso: e, ingreso: i } of pares) {
+          // Por id; si el movimiento no lo trae (ej. aviso o fila vieja de MP), por el nombre del método
+          const cuentaDe = (m: Movimiento) => cuentas.find((x) => x.id === m.cuentaId) ?? cuentas.find((x) => x.activa && !x.esReserva && !!m.metodo && (norm(x.nombre).includes(norm(m.metodo)) || norm(m.metodo).includes(norm(x.nombre))));
+          const destino = cuentaDe(i);
+          const origen = cuentaDe(e);
+          if (!destino || !origen || destino.id === origen.id) continue; // sin saber las dos cuentas no se une: queda la pregunta al usuario
+          // Se edita el egreso (mismo id y external_id de Mercado Pago, para que no se vuelva a bajar) y se borra el ingreso del aviso
+          await get().guardar({
+            ...e, tipo: 'Transferencia', valor: Math.abs(e.valor), valorArs: e.valorArs == null ? null : Math.abs(e.valorArs),
+            concepto: `Transferencia ${origen.nombre} → ${destino.nombre}`, metodo: origen.nombre, categoria: '', categoria2: '', cuentaId: origen.id, cuentaDestinoId: destino.id,
+          });
+          await get().eliminar(i);
+          set((s) => ({ entrantes: s.entrantes.filter((x) => x.movId !== i.id), entranteFoco: s.entranteFoco === i.id ? null : s.entranteFoco }));
+          await import('./notificaciones').then((n) => n.moverAviso(i.id, e.id)).catch(() => {}); // el texto del aviso queda con el movimiento que sobrevive
+          unidas++;
+        }
+        return unidas;
       },
       convertirEnDeposito: async ({ mov: m, origen, destino }) => {
         if (get().url && !get().nubeUid) return; // la hoja de Google no tiene tipo Transferencia
@@ -908,7 +921,7 @@ export const useFinanzas = create<State>()(
       },
       partialize: (s) => ({
         nubeUid: s.nubeUid, modoLocal: s.modoLocal, url: s.url, token: s.token, porAnio: s.porAnio, pendientes: s.pendientes, ultimaSync: s.ultimaSync, versionScript: s.versionScript,
-        catEstilos: s.catEstilos, presupuestos: s.presupuestos, recurrentes: s.recurrentes, recienGenerados: s.recienGenerados, saldosIniciales: s.saldosIniciales, ahorrosIniciales: s.ahorrosIniciales, cuentas: s.cuentas, planificados: s.planificados, deudas: s.deudas, reservas: s.reservas, reglas: s.reglas, iaActiva: s.iaActiva, iaProveedor: s.iaProveedor, iaUrl: s.iaUrl, iaModelo: s.iaModelo, sugerenciasIA: s.sugerenciasIA, iaVistos: s.iaVistos, transferenciasDescartadas: s.transferenciasDescartadas, entrantes: s.entrantes, metaAhorro: s.metaAhorro, tipsOcultos: s.tipsOcultos, accesos: s.accesos, proveedoresPropios: s.proveedoresPropios, catExtra: s.catExtra, catOcultas: s.catOcultas, monedaVista: s.monedaVista, fuenteUsd: s.fuenteUsd, cotizaciones: s.cotizaciones, cotizHist: s.cotizHist,
+        catEstilos: s.catEstilos, presupuestos: s.presupuestos, recurrentes: s.recurrentes, recienGenerados: s.recienGenerados, saldosIniciales: s.saldosIniciales, ahorrosIniciales: s.ahorrosIniciales, cuentas: s.cuentas, planificados: s.planificados, deudas: s.deudas, reservas: s.reservas, reglas: s.reglas, iaActiva: s.iaActiva, sugerenciasIA: s.sugerenciasIA, iaVistos: s.iaVistos, transferenciasDescartadas: s.transferenciasDescartadas, entrantes: s.entrantes, metaAhorro: s.metaAhorro, tipsOcultos: s.tipsOcultos, accesos: s.accesos, proveedoresPropios: s.proveedoresPropios, catExtra: s.catExtra, catOcultas: s.catOcultas, monedaVista: s.monedaVista, fuenteUsd: s.fuenteUsd, cotizaciones: s.cotizaciones, cotizHist: s.cotizHist,
       }),
     },
   ),
@@ -939,6 +952,19 @@ useFinanzas.subscribe((s, previo) => {
 });
 
 const claveCat = (s: string) => s.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+// Lo mismo que useCategorias('cat') pero fuera de React (para clasificar solo desde el store y las notificaciones)
+export const categoriasActuales = () => {
+  const { porAnio, catExtra, catOcultas } = useFinanzas.getState();
+  const fuera = new Set(catOcultas.cat.map(claveCat));
+  const vistas = new Set<string>();
+  return [...CATEGORIAS, ...catExtra.cat, ...Object.values(porAnio).flat().map((m) => m.categoria)].filter((x) => {
+    const k = claveCat(x ?? '');
+    if (!k || fuera.has(k) || vistas.has(k)) return false;
+    vistas.add(k);
+    return true;
+  });
+};
 
 // Categorías para elegir: las de base + las que agregaste + las usadas en la hoja, sin las borradas.
 export const useCategorias = (nivel: Nivel) => {
@@ -1134,15 +1160,14 @@ export const useReservas = (): EstadoReserva[] => {
 };
 
 // ───────── Alertas ─────────
-// Lo que necesita atención hoy, en un solo lugar: presupuestos, reservas, deudas y planificados.
-export type Alerta = { id: string; nivel: 'rojo' | 'amarillo'; texto: string; ruta: '/presupuestos' | '/reservas' | '/deudas' | '/planificados' | '/revisar' };
+// Lo que necesita atención hoy, en un solo lugar: presupuestos, deudas y planificados.
+export type Alerta = { id: string; nivel: 'rojo' | 'amarillo'; texto: string; ruta: '/presupuestos' | '/deudas' | '/planificados' | '/revisar' };
 
 export const useAlertas = (): Alerta[] => {
   const presupuestos = useFinanzas((s) => s.presupuestos);
   const planificados = useFinanzas((s) => s.planificados);
   const porAnio = useFinanzas((s) => s.porAnio);
   const cot = useFinanzas((s) => s.cotizaciones);
-  const reservas = useReservas();
   const deudas = useResumenDeudas();
   const cuentas = useFinanzas((s) => s.cuentas);
   const descartadas = useFinanzas((s) => s.transferenciasDescartadas);
@@ -1164,10 +1189,6 @@ export const useAlertas = (): Alerta[] => {
       if (g >= tope) out.push({ id: `pre-${cat}`, nivel: 'rojo', texto: `Te pasaste del presupuesto de ${cat}`, ruta: '/presupuestos' });
       else if (g >= tope * 0.8) out.push({ id: `pre-${cat}`, nivel: 'amarillo', texto: `Vas por el ${Math.round((g / tope) * 100)}% del presupuesto de ${cat}`, ruta: '/presupuestos' });
     }
-    for (const e of reservas) {
-      if (e.queda < 0) out.push({ id: `res-${e.reserva.id}`, nivel: 'rojo', texto: `Te pasaste de la reserva "${e.reserva.nombre}"`, ruta: '/reservas' });
-      else if (e.reserva.monto > 0 && e.queda <= e.reserva.monto * 0.2) out.push({ id: `res-${e.reserva.id}`, nivel: 'amarillo', texto: `A la reserva "${e.reserva.nombre}" le queda poco`, ruta: '/reservas' });
-    }
     const en3 = new Date(Date.now() + 3 * 86400000);
     const limite = `${en3.getFullYear()}-${String(en3.getMonth() + 1).padStart(2, '0')}-${String(en3.getDate()).padStart(2, '0')}`;
     for (const r of deudas) {
@@ -1179,5 +1200,5 @@ export const useAlertas = (): Alerta[] => {
       if (p.estado === 'pendiente' && p.fecha < hoy) out.push({ id: `pla-${p.id}`, nivel: 'amarillo', texto: `Todavía no llegó: ${p.concepto}`, ruta: '/planificados' });
     }
     return out.sort((a, b) => Number(b.nivel === 'rojo') - Number(a.nivel === 'rojo'));
-  }, [presupuestos, planificados, porAnio, cot, reservas, deudas, cuentas, descartadas]);
+  }, [presupuestos, planificados, porAnio, cot, deudas, cuentas, descartadas]);
 };

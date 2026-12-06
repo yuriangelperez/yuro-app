@@ -89,3 +89,11 @@ export function buscarDuplicados(nuevos: Candidato[], existentes: Movimiento[]):
   });
   return res;
 }
+
+// Un pago con Google Wallet y el aviso del banco por la misma compra: el método de uno es Wallet y el del otro no.
+// Mismo importe al centavo, misma moneda y día; si los dos tienen hora, a menos de 10 minutos (si falta una, alcanza el día).
+type PagoWallet = Pick<Candidato, 'fecha' | 'hora' | 'valor' | 'moneda' | 'metodo'>;
+export const esMetodoWallet = (metodo?: string) => norm(metodo ?? '').includes('wallet');
+export const esMismoPagoWallet = (a: PagoWallet, b: PagoWallet) =>
+  esMetodoWallet(a.metodo) !== esMetodoWallet(b.metodo) && a.moneda === b.moneda && a.fecha === b.fecha
+  && Math.round(Math.abs(a.valor) * 100) === Math.round(Math.abs(b.valor) * 100) && distanciaHora(a.hora, b.hora) <= 10;

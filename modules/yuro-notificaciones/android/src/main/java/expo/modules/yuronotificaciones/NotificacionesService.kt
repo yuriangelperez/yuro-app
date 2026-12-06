@@ -8,14 +8,29 @@ import android.service.notification.StatusBarNotification
 import org.json.JSONObject
 
 class NotificacionesService : NotificationListenerService() {
+  companion object {
+    // Solo en memoria: si Android mata el proceso vuelve a false y se queda así hasta que de verdad reenlace el servicio.
+    // Las marcas guardadas en Cola no sirven para eso: siguen diciendo "conectado" aunque el servicio ya esté muerto.
+    @Volatile var vivo = false
+  }
+
   // Se anota cuándo Android conectó o cortó el servicio: así la app puede decir si de verdad está escuchando
   override fun onListenerConnected() {
+    vivo = true
     Cola.marcar(applicationContext, Cola.CONECTADO)
+    Aviso.fijo(this)
   }
 
   override fun onListenerDisconnected() {
+    vivo = false
+    Aviso.soltarFijo(this)
     Cola.marcar(applicationContext, Cola.DESCONECTADO)
     if (Build.VERSION.SDK_INT >= 24) requestRebind(ComponentName(this, NotificacionesService::class.java)) // pide volver a conectarse
+  }
+
+  override fun onDestroy() {
+    vivo = false
+    super.onDestroy()
   }
 
   override fun onNotificationPosted(sbn: StatusBarNotification) {

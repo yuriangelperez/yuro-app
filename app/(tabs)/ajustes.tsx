@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { AppState, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { avisar, confirmar, mensajeError } from '../../src/alerta';
-import { pedirSinAhorroBateria, sinAhorroBateria, tieneAcceso } from '../../modules/yuro-notificaciones';
+import { pedirSinAhorroBateria, puedeListarApps, sinAhorroBateria, tieneAcceso } from '../../modules/yuro-notificaciones';
+import { IconoApp } from '../../src/IconoApp';
 import { Icono } from '../../src/iconos';
 import { APPS_AVISOS } from '../../src/notifParser';
-import { borrarLog, type EntradaLog, estadoServicio, hayServicio, leerApagadas, leerLog, pedirPermisoAvisos, permisoAvisos, procesarNotificaciones, servicioConectado } from '../../src/notificaciones';
+import { borrarLog, type EntradaLog, estadoServicio, hayServicio, leerApagadas, leerElegidas, leerLog, pedirPermisoAvisos, permisoAvisos, procesarNotificaciones, servicioConectado } from '../../src/notificaciones';
 import { conectarMp, desconectarMp, type EstadoMp, estadoMp, reiniciarMp, sincronizarMp } from '../../src/mp';
 import { entrarConGoogle, salir, useSesion } from '../../src/auth';
 import BloqueoAjustes from '../../src/BloqueoAjustes';
@@ -231,7 +232,8 @@ const Notificaciones = () => {
   const [apagadas, setApagadas] = useState<string[]>([]);
   const [puedeAvisar, setPuedeAvisar] = useState(permisoAvisos()); // notificaciones propias de Yuro ("¿de qué cuenta vino?")
   const [segundoPlano, setSegundoPlano] = useState(sinAhorroBateria());
-  const refrescar = async () => { setAcceso(tieneAcceso()); setPuedeAvisar(permisoAvisos()); setSegundoPlano(sinAhorroBateria()); setLog(await leerLog()); setApagadas(await leerApagadas()); };
+  const [elegidas, setElegidas] = useState<string[] | null>(null); // apps instaladas que elegiste (null = nunca elegiste)
+  const refrescar = async () => { setAcceso(tieneAcceso()); setPuedeAvisar(permisoAvisos()); setSegundoPlano(sinAhorroBateria()); setLog(await leerLog()); setApagadas(await leerApagadas()); setElegidas(await leerElegidas()); };
   const permitirAvisos = async () => {
     tap(true);
     if (await pedirPermisoAvisos()) return setPuedeAvisar(true);
@@ -260,11 +262,13 @@ const Notificaciones = () => {
       // Sin nada nuevo, el diagnóstico dice dónde se cortó: servicio sin conectar, sin avisos, o avisos de apps fuera de la lista
       const sinNada = !antes
         ? 'El teléfono no le pasó ninguna notificación nueva a Yuro. Si ya te llegó una de Naranja X, Mercado Pago, etc., Android puede haber frenado el servicio: desactivá y volvé a activar el acceso a notificaciones de Yuro, y en Batería poné Yuro sin restricciones.'
-        : !servicioConectado(antes)
+        : antes.vivo === false
+          ? `Android cortó la lectura de avisos (${antes.vista ? `la última notificación que vio fue ${hace(antes.vista)}` : 'todavía no vio ninguna'}). Ya le pedí que se vuelva a conectar; si en un minuto sigue igual, apagá y prendé Yuro en Acceso a notificaciones.`
+          : !servicioConectado(antes)
           ? 'Android tenía el servicio de Yuro desconectado: ya le pedí que lo vuelva a conectar. Los avisos que lleguen desde ahora se van a leer. Si sigue igual, sacá a Yuro de la hibernación de apps y ponela sin restricciones en Batería.'
           : !antes.vistas
             ? `El servicio está conectado (${hace(antes.conectado)}) pero Android no le pasó ninguna notificación todavía. Si ya te llegó una, sacá a Yuro de la hibernación de apps y ponela sin restricciones en Batería.`
-            : `El servicio está conectado y vio ${antes.vistas} notificaciones (la última de ${antes.vistaPaquete}, ${hace(antes.vista)}), pero ninguna de las apps de la lista.`;
+            : `El servicio está conectado (desde ${hace(antes.conectado)}) y vio ${antes.vistas} notificaciones (la última de ${antes.vistaPaquete}, ${hace(antes.vista)}), pero ninguna de las apps de la lista.`;
       setMsg(!tieneAcceso()
         ? 'Android no le dio acceso a las notificaciones a Yuro: activalo de nuevo.'
         : !r.leidas
@@ -320,11 +324,20 @@ const Notificaciones = () => {
           )}
           <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 14 }}>
             <Text style={[s.h, { flex: 1, marginBottom: 0 }]}>Apps que se leen</Text>
-            <Pressable onPress={() => { tap(); router.push({ pathname: '/avisos', params: { paso: '3' } }); }} hitSlop={8} accessibilityRole="button"><Text style={{ color: c.accent, fontWeight: '600' }}>Editar</Text></Pressable>
+            <Pressable onPress={() => { tap(); router.push(puedeListarApps ? '/apps-avisos' : { pathname: '/avisos', params: { paso: '3' } }); }} hitSlop={8} accessibilityRole="button"><Text style={{ color: c.accent, fontWeight: '600' }}>Editar</Text></Pressable>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
-            {apps.slice(0, 5).map((a) => <LogoApp key={a.nombre} nombre={a.nombre} size={30} />)}
-            <Text style={[s.sub, { marginLeft: 4 }]}>{apps.length} {apps.length === 1 ? 'app' : 'apps'}</Text>
+            {puedeListarApps && elegidas ? (
+              <>
+                {elegidas.slice(0, 5).map((p) => <IconoApp key={p} paquete={p} nombre={p.split('.').pop() ?? p} size={30} />)}
+                <Text style={[s.sub, { marginLeft: 4 }]}>{elegidas.length} {elegidas.length === 1 ? 'app' : 'apps'}</Text>
+              </>
+            ) : (
+              <>
+                {apps.slice(0, 5).map((a) => <LogoApp key={a.nombre} nombre={a.nombre} size={30} />)}
+                <Text style={[s.sub, { marginLeft: 4 }]}>{apps.length} {apps.length === 1 ? 'app' : 'apps'}</Text>
+              </>
+            )}
           </View>
           <Pressable onPress={leerAhora} disabled={trabajando} style={{ backgroundColor: c.accent, padding: 14, borderRadius: 18, alignItems: 'center', marginTop: 14, opacity: trabajando ? 0.6 : 1 }}>
             <Text style={{ color: c.sobre, fontWeight: '700' }}>{trabajando ? 'Leyendo…' : '↻ Leer ahora'}</Text>
@@ -410,7 +423,7 @@ function BorrarTodo() {
       if (useFinanzas.getState().nubeUid) await reiniciarMp().catch(() => {});
       avisar(r.soloTelefono
         ? `Listo: se limpió el teléfono (${r.movimientos} movimientos). Tu hoja de Google sigue igual.`
-        : `Listo: se borró todo (${r.movimientos} movimientos). Empezá creando tus cuentas y cargando lo que tenés hoy en “Efectivo y digital”. Para volver a traer Mercado Pago, usá “Este mes” o “Elegir rango”.`);
+        : `Listo: se borró todo (${r.movimientos} movimientos). Empezá creando tus cuentas y cargando lo que tenés hoy en “Cuentas”. Para volver a traer Mercado Pago, usá “Este mes” o “Elegir rango”.`);
     } catch (e) {
       avisar(`No se pudo borrar todo: ${mensajeError(e)}. Tus datos del teléfono quedaron como estaban.`);
     }

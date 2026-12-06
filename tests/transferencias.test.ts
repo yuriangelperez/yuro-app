@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buscarDuplicados } from '../src/dedupe';
-import { comparablesConAviso, detectarTransferencias, transferenciaQueCubre } from '../src/transferencias';
+import { comparablesConAviso, detectarTransferencias, transferenciaQueCubre, unirPropias } from '../src/transferencias';
 import { mov } from './ayudas';
 
 const ingreso = (o = {}) => mov({ tipo: 'Ingreso', valor: 200000, cuentaId: 'B', hora: '14:00', origen: 'notificacion', ...o });
@@ -55,5 +55,47 @@ describe('avisos de transferencias entre mis cuentas', () => {
   it('el aviso de la vuelta tampoco se descarta como duplicado de la ida (misma cuenta e importe)', () => {
     const [dup] = buscarDuplicados([{ fecha: '2026-12-05', hora: '16:00', valor: 10000, moneda: 'ARS', concepto: '', metodo: 'Mercado pago' }], comparablesConAviso([ida]));
     expect(dup).toBeNull();
+  });
+});
+
+describe('unirPropias', () => {
+  const pago = (o = {}) => mov({ id: 'mp', tipo: 'Egreso', valor: -1000, concepto: 'Transferencia enviada a CBU/CVU', metodo: 'Mercado pago', cuentaId: 'MP', hora: '10:00', origen: 'mercadopago', ...o });
+  const aviso = (o = {}) => mov({ id: 'nx', tipo: 'Ingreso', valor: 1000, concepto: 'Ingreso de dinero · Naranja X', metodo: 'Naranja X', cuentaId: 'NX', hora: '10:30', origen: 'notificacion', ...o });
+  const entrante = (m: { id: string; valor: number; moneda: 'ARS' | 'USD' | 'USDT'; fecha: string }) => [{ movId: m.id, app: 'Naranja X', valor: m.valor, moneda: m.moneda, fecha: m.fecha }];
+
+  it('une el egreso de Mercado Pago con el aviso del banco destino', () => {
+    const e = pago(); const i = aviso();
+    expect(unirPropias([e, i], entrante(i))).toEqual([{ egreso: e, ingreso: i }]);
+  });
+  it('no une si el importe es distinto', () => {
+    const i = aviso();
+    expect(unirPropias([pago({ valor: -900 }), i], entrante(i))).toEqual([]);
+  });
+  it('no une si la moneda es distinta', () => {
+    const i = aviso();
+    expect(unirPropias([pago({ moneda: 'USD' }), i], entrante(i))).toEqual([]);
+  });
+  it('no une si pasaron 3 días', () => {
+    const i = aviso();
+    expect(unirPropias([pago({ fecha: '2026-10-05' }), i], entrante(i))).toEqual([]);
+  });
+  it('no une un ingreso sin entrante pendiente', () => {
+    expect(unirPropias([pago(), aviso()], [])).toEqual([]);
+  });
+  it('con dos egresos candidatos elige el más cercano en el tiempo', () => {
+    const lejos = pago({ id: 'lejos', hora: '08:30' }); const cerca = pago({ id: 'cerca', hora: '10:20' }); const i = aviso();
+    expect(unirPropias([lejos, cerca, i], entrante(i))[0].egreso.id).toBe('cerca');
+  });
+  it('no une un gasto común del mismo importe', () => {
+    const i = aviso();
+    expect(unirPropias([pago({ concepto: 'KFC' }), i], entrante(i))).toEqual([]);
+  });
+  it('no une si pasaron más de 120 minutos el mismo día', () => {
+    const i = aviso({ hora: '14:00' });
+    expect(unirPropias([pago(), i], entrante(i))).toEqual([]);
+  });
+  it('un egreso se usa una sola vez', () => {
+    const i1 = aviso({ id: 'a' }); const i2 = aviso({ id: 'b' });
+    expect(unirPropias([pago(), i1, i2], [...entrante(i1), ...entrante(i2)])).toHaveLength(1);
   });
 });

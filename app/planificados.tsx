@@ -4,7 +4,7 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { avisar, confirmar } from '../src/alerta';
 import { type Planificado, sugerirEmparejamientos } from '../src/planificados';
 import { calcularQuedaria } from '../src/proyeccion';
-import { type ItemAgenda, saldosAl, saldosPorCuenta, useAgenda, useConversor, useFinanzas, useMovimientosMes, useReservas } from '../src/store';
+import { type ItemAgenda, saldosAl, saldosPorCuenta, useAgenda, useConversor, useFinanzas, useMovimientosMes } from '../src/store';
 import { c, catInfo } from '../src/theme';
 import type { Moneda } from '../src/types';
 import { BarraAccion, Boton, Card, centrado, ChipAccion, CuadroIcono, DatoHero, Encabezado, GrupoLista, Hero, MAX_FORM, MesSelector, PantallaTeclado, s, Segmentado, tap, Tip, Titulo, Vacio } from '../src/ui';
@@ -188,13 +188,10 @@ export default function Planificados() {
   const cuentas = useFinanzas((st) => st.cuentas);
   const saldosIniciales = useFinanzas((st) => st.saldosIniciales);
   const ahorrosIniciales = useFinanzas((st) => st.ahorrosIniciales);
-  const estadosReservas = useReservas();
   const quedaria = useMemo(() => {
-    const reservado: Partial<Record<Moneda, number>> = {};
-    for (const e of estadosReservas) reservado[e.reserva.moneda] = (reservado[e.reserva.moneda] ?? 0) + Math.max(0, e.queda);
     const saldos = saldosAl(porAnio, saldosIniciales, ahorrosIniciales, mes);
-    return calcularQuedaria({ cuentas, saldos: saldosPorCuenta(porAnio, cuentas), pendientes: todosPend, recurrentes, conv, puede, ahorrado: Object.fromEntries(saldos.map((x) => [x.moneda, x.ahorrado])), reservado });
-  }, [cuentas, porAnio, todosPend, recurrentes, saldosIniciales, ahorrosIniciales, estadosReservas, mes, vista, cot]); // eslint-disable-line react-hooks/exhaustive-deps
+    return calcularQuedaria({ cuentas, saldos: saldosPorCuenta(porAnio, cuentas), pendientes: todosPend, recurrentes, conv, puede, ahorrado: Object.fromEntries(saldos.map((x) => [x.moneda, x.ahorrado])), reservado: {} }); // las reservas ya no tienen pantalla
+  }, [cuentas, porAnio, todosPend, recurrentes, saldosIniciales, ahorrosIniciales, mes, vista, cot]); // eslint-disable-line react-hooks/exhaustive-deps
   const esMesActual = mes === mesActual();
   const $ = (n: number) => money(n, vista);
 

@@ -5,9 +5,11 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 
@@ -30,14 +32,52 @@ object Aviso {
   fun esEntrante(texto: String): Boolean = ENTRANTE.containsMatchIn(texto)
 
   @Suppress("DEPRECATION")
-  private fun builder(ctx: Context, canal: String = CANAL): Notification.Builder =
+  fun builder(ctx: Context, canal: String = CANAL): Notification.Builder =
     if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, canal) else Notification.Builder(ctx)
 
-  private fun canal(nm: NotificationManager, id: String, nombre: String, descripcion: String, importancia: Int) {
+  fun canal(nm: NotificationManager, id: String, nombre: String, descripcion: String, importancia: Int) {
     if (Build.VERSION.SDK_INT < 26 || nm.getNotificationChannel(id) != null) return
     val c = NotificationChannel(id, nombre, importancia)
     c.description = descripcion
     nm.createNotificationChannel(c)
+  }
+
+  private const val CANAL_ATENTO = "yuro_atento"
+  private const val ID_FIJO = 7001
+
+  // Notificación fija y silenciosa: con el servicio en primer plano, el ahorro de batería de algunos teléfonos (TCL, etc.) lo mata menos.
+  // Si Android no deja (permiso, límites del sistema), no pasa nada: el lector sigue como antes.
+  fun fijo(servicio: Service) {
+    try {
+      val nm = servicio.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      canal(nm, CANAL_ATENTO, "Yuro atento a tus avisos", "Aviso fijo y silencioso que mantiene activa la lectura de tus notificaciones", NotificationManager.IMPORTANCE_MIN)
+      val abrir = servicio.packageManager.getLaunchIntentForPackage(servicio.packageName)
+      val pi = abrir?.let { PendingIntent.getActivity(servicio, ID_FIJO, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
+      val n = builder(servicio, CANAL_ATENTO)
+        .setSmallIcon(icono(servicio))
+        .setContentTitle("Yuro está atento a tus avisos")
+        .setContentText("Anota tus movimientos apenas llegan. Podés ocultar esta notificación desde los ajustes del teléfono.")
+        .setContentIntent(pi)
+        .setOngoing(true)
+        .setShowWhen(false)
+        .build()
+      when {
+        Build.VERSION.SDK_INT >= 34 -> servicio.startForeground(ID_FIJO, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        Build.VERSION.SDK_INT >= 29 -> servicio.startForeground(ID_FIJO, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST)
+        else -> servicio.startForeground(ID_FIJO, n)
+      }
+    } catch (e: Exception) {
+      // Android puede negarse: se sigue sin primer plano
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  fun soltarFijo(servicio: Service) {
+    try {
+      if (Build.VERSION.SDK_INT >= 24) servicio.stopForeground(Service.STOP_FOREGROUND_REMOVE) else servicio.stopForeground(true)
+    } catch (e: Exception) {
+      // ya no estaba en primer plano
+    }
   }
 
   // Al tocarla se abre yuro://aviso?t=<hora del aviso>: la app busca el movimiento que salió de ese aviso y lo muestra
@@ -49,7 +89,7 @@ object Aviso {
     return PendingIntent.getActivity(ctx, id, abrir, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
-  private fun icono(ctx: Context) = ctx.applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_dialog_info
+  fun icono(ctx: Context) = ctx.applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_dialog_info
 
   // Cualquier gasto o ingreso que Yuro sacó de un aviso del banco ("Le transferiste $100 a Patricia", "Hiciste un pago a…").
   // Solo los que llegan por avisos: lo que cargás a mano o trae la integración de Mercado Pago no pasa por acá.

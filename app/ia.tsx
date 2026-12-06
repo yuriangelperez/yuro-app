@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { analizarConIA, type Hallazgo } from '../src/analisis';
 import { avisar } from '../src/alerta';
-import { clasificarConIA, cuentasParaIA, loteDe, MODELO_SUGERIDO, modelosOllama, probarGemini, sinClasificar, type SugerenciaIA } from '../src/ia';
+import { clasificarConIA, cuentasParaIA, LOTE_IA, probarGemini, sinClasificar, type SugerenciaIA } from '../src/ia';
 import type { ParTransferencia } from '../src/transferencias';
 import { useCategorias, useFinanzas } from '../src/store';
 import { c, catInfo } from '../src/theme';
@@ -21,18 +21,17 @@ const SEGURIDAD = { alta: 'Muy seguro', media: 'Bastante seguro', baja: 'Poco se
 
 export default function Asistente() {
   const guardarRegla = useFinanzas((st) => st.guardarRegla);
-  const { iaActiva, setIaActiva, iaProveedor, setIaProveedor, iaUrl, iaModelo, setIaConfig, sugerenciasIA, iaVistos, setSugerenciasIA, descartarSugerenciaIA, aplicarSugerenciaIA } = useFinanzas();
+  const { iaActiva, setIaActiva, sugerenciasIA, iaVistos, setSugerenciasIA, descartarSugerenciaIA, aplicarSugerenciaIA } = useFinanzas();
   const porAnio = useFinanzas((st) => st.porAnio);
   const cuentas = useFinanzas((st) => st.cuentas);
+  const reglas = useFinanzas((st) => st.reglas);
   const categorias = useCategorias('cat');
   const [cargando, setCargando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [url, setUrl] = useState(iaUrl);
-  const [instalados, setInstalados] = useState<string[] | null>(null);
   const [probando, setProbando] = useState(false);
   const nubeUid = useFinanzas((st) => st.nubeUid);
-  const esGemini = iaProveedor === 'gemini';
-  const LOTE = loteDe(iaProveedor);
+  const LOTE = LOTE_IA;
+  const AVISO_SIN_CUENTA = 'Iniciá sesión con tu cuenta de Yuro para usar las sugerencias de la IA. Las de tus reglas y de tu historial funcionan igual sin conexión.';
   const [progreso, setProgreso] = useState<{ hechos: number; total: number } | null>(null);
   const [estado, setEstado] = useState<{ ok: boolean; texto: string } | null>(null);
   // Edición de lo que sugiere la IA: nombre y categoría que querés en vez de las propuestas
@@ -64,22 +63,6 @@ export default function Asistente() {
     }
   };
 
-  const probar = async () => {
-    tap();
-    setProbando(true);
-    setEstado(null);
-    try {
-      const modelos = await modelosOllama(url);
-      setInstalados(modelos);
-      setIaConfig(url, modelos.includes(iaModelo) ? iaModelo : modelos[0] ?? '');
-      setEstado(modelos.length ? { ok: true, texto: `✓ Conectado. ${modelos.length} modelo(s) instalado(s).` } : { ok: false, texto: `Conecta, pero no hay modelos. Instalá uno con: ollama pull ${MODELO_SUGERIDO}` });
-    } catch (e) {
-      setEstado({ ok: false, texto: e instanceof Error ? e.message : 'No se pudo conectar' });
-    } finally {
-      setProbando(false);
-    }
-  };
-
   const todos = useMemo(() => Object.values(porAnio).flat(), [porAnio]);
   const porRevisar = useMemo(() => sinClasificar(todos, new Set(iaVistos), ymdMenos(60)), [todos, iaVistos]);
   const movDe = (id: string) => todos.find((m) => m.id === id);
@@ -87,8 +70,6 @@ export default function Asistente() {
   const revisar = async () => {
     const lote = porRevisar.slice(0, LOTE);
     if (!lote.length || cargando) return;
-    if (!esGemini && !iaModelo) return setAviso('Primero conectá con Ollama y elegí un modelo (arriba).');
-    if (esGemini && !nubeUid) return setAviso('Gemini necesita tu cuenta de Yuro (inició sesión y migrá tus datos desde Ajustes).');
     tap(true);
     setCargando(true);
     setAviso(null);
@@ -97,13 +78,14 @@ export default function Asistente() {
     let con = 0;
     try {
       // Cada tanda se guarda apenas termina: si se corta a la mitad, lo ya revisado queda a la vista
-      await clasificarConIA(iaProveedor, iaUrl, iaModelo, lote, categorias, cuentasParaIA(cuentas), (r, tanda, total) => {
+      await clasificarConIA(lote, categorias, cuentasParaIA(cuentas), (r, tanda, total) => {
         setSugerenciasIA(r, tanda.map((m) => m.id));
         hechos += tanda.length;
         con += r.length;
         setProgreso({ hechos, total });
-      });
-      if (!con) setAviso('La IA no encontró nada para sugerir.');
+      }, { todos, reglas }, !nubeUid);
+      if (!nubeUid) setAviso(con ? AVISO_SIN_CUENTA : `${AVISO_SIN_CUENTA} Ninguno de estos movimientos coincide con tus reglas o tu historial.`);
+      else if (!con) setAviso('La IA no encontró nada para sugerir.');
     } catch (e) {
       setAviso(e instanceof Error ? e.message : 'No se pudo revisar');
     } finally {
@@ -144,13 +126,12 @@ export default function Asistente() {
   };
   const analizar = async () => {
     if (analizando) return;
-    if (!esGemini && !iaModelo) return setAvisoAn('Primero conectá con Ollama y elegí un modelo (arriba).');
-    if (esGemini && !nubeUid) return setAvisoAn('Gemini necesita tu cuenta de Yuro (iniciá sesión y migrá tus datos desde Ajustes).');
+    if (!nubeUid) return setAvisoAn(AVISO_SIN_CUENTA);
     tap(true);
     setAnalizando(true);
     setAvisoAn(null);
     try {
-      const r = await analizarConIA(iaProveedor, iaUrl, iaModelo, todos, planificados, cuentas);
+      const r = await analizarConIA(todos, planificados, cuentas);
       const nuevos = r.hallazgos.filter((h) => !descartadas.includes(claveH(h)));
       setHallazgos(nuevos);
       // Nombre propuesto: en un duplicado, el que cargaste vos; en un planificado cumplido, el del planificado
@@ -273,7 +254,7 @@ export default function Asistente() {
         <Pressable onPress={() => { tap(); setIaActiva(!iaActiva); }} style={{ flexDirection: 'row', alignItems: 'center' }}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: c.text, fontWeight: '700' }}>{iaActiva ? 'Activado' : 'Desactivado'}</Text>
-            <Text style={s.sub}>{esGemini ? 'Con Gemini, el concepto, importe, fecha y método de los movimientos que revisás se envían a Google (plan gratis de AI Studio, que puede usar esos datos para mejorar sus productos). Nada se envía hasta que toques "Revisar".' : 'Con Ollama el texto solo viaja a la dirección que pongas abajo: no pasa por ningún servicio en la nube. Nada se envía hasta que toques "Revisar".'}</Text>
+            <Text style={s.sub}>Con Gemini, el concepto, importe, fecha y método de los movimientos que revisás se envían a Google (plan gratis de AI Studio, que puede usar esos datos para mejorar sus productos). Nada se envía hasta que toques "Revisar".</Text>
           </View>
           <View style={{ width: 44, height: 26, borderRadius: 13, backgroundColor: iaActiva ? c.accent : c.border, justifyContent: 'center', paddingHorizontal: 3 }}>
             <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: c.text, alignSelf: iaActiva ? 'flex-end' : 'flex-start' }} />
@@ -284,47 +265,16 @@ export default function Asistente() {
       {iaActiva && (
         <>
           <Card>
-            <Titulo t="¿Con qué IA?" />
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-              <Chip label="Ollama (en mi compu)" on={!esGemini} onPress={() => { setIaProveedor('ollama'); setEstado(null); }} />
-              <Chip label="Gemini (Google, gratis)" on={esGemini} onPress={() => { setIaProveedor('gemini'); setEstado(null); }} />
-            </View>
-          </Card>
-
-          {esGemini ? (
-            <Card>
-              <Titulo t="Gemini (Google AI Studio)" />
-              <Pressable onPress={probarNube} disabled={probando || !nubeUid} style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, alignItems: 'center', opacity: nubeUid ? 1 : 0.5 }}>
-                <Text style={{ color: c.accent, fontWeight: '700' }}>{probando ? 'Probando…' : 'Probar conexión con Gemini'}</Text>
-              </Pressable>
-              {estado && <Text style={{ color: estado.ok ? c.ingreso : c.gasto, marginTop: 8 }}>{estado.texto}</Text>}
-              {!nubeUid && <Text style={{ color: c.aviso, marginTop: 8 }}>Gemini necesita tu cuenta de Yuro: la clave vive en la nube, no en la app.</Text>}
-              <Text style={[s.sub, { marginTop: 10, lineHeight: 18 }]}>
-                {'1. Sacá una clave gratis en aistudio.google.com/apikey.\n2. En Supabase > Edge Functions > Secrets, creá GEMINI_API_KEY con esa clave.\n3. Desplegá la función "ia-clasificar" con Verify JWT activado.\n4. Tocá "Probar conexión".'}
-              </Text>
-            </Card>
-          ) : (
-          <Card>
-            <Titulo t="Conexión con Ollama" />
-            <TextInput
-              style={{ backgroundColor: c.card2, color: c.text, borderRadius: 12, padding: 10, fontSize: 16, marginBottom: 8 }}
-              placeholder="http://localhost:11434" placeholderTextColor={c.muted} autoCapitalize="none" autoCorrect={false} value={url} onChangeText={setUrl}
-            />
-            <Pressable onPress={probar} disabled={probando} style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, alignItems: 'center' }}>
-              <Text style={{ color: c.accent, fontWeight: '700' }}>{probando ? 'Conectando…' : 'Conectar y ver modelos'}</Text>
+            <Titulo t="Gemini (Google AI Studio)" />
+            <Pressable onPress={probarNube} disabled={probando || !nubeUid} style={{ backgroundColor: c.card2, borderRadius: 12, padding: 12, alignItems: 'center', opacity: nubeUid ? 1 : 0.5 }}>
+              <Text style={{ color: c.accent, fontWeight: '700' }}>{probando ? 'Probando…' : 'Probar conexión con Gemini'}</Text>
             </Pressable>
             {estado && <Text style={{ color: estado.ok ? c.ingreso : c.gasto, marginTop: 8 }}>{estado.texto}</Text>}
-            {instalados && instalados.length > 0 && (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 10 }}>
-                {instalados.map((m) => <Chip key={m} label={m} on={iaModelo === m} onPress={() => setIaConfig(url, m)} />)}
-              </View>
-            )}
-            {!!iaModelo && <Text style={[s.sub, { marginTop: 6 }]}>Modelo elegido: {iaModelo}</Text>}
+            {!nubeUid && <Text style={{ color: c.aviso, marginTop: 8 }}>{AVISO_SIN_CUENTA}</Text>}
             <Text style={[s.sub, { marginTop: 10, lineHeight: 18 }]}>
-              {'1. Instalá Ollama (ollama.com).\n2. En una terminal: ollama pull ' + MODELO_SUGERIDO + '\n3. Para usarlo desde esta app web: iniciá Ollama con OLLAMA_ORIGINS=* (si no, el navegador lo bloquea).\n4. Para usarlo desde el celular: iniciá Ollama con OLLAMA_HOST=0.0.0.0 y poné acá la IP de tu compu, ej. http://192.168.1.20:11434 (misma red wifi).'}
+              {'1. Sacá una clave gratis en aistudio.google.com/apikey.\n2. En Supabase > Edge Functions > Secrets, creá GEMINI_API_KEY con esa clave.\n3. Desplegá la función "ia-clasificar" con Verify JWT activado.\n4. Tocá "Probar conexión".'}
             </Text>
           </Card>
-          )}
 
           <Card>
             <Text style={s.titulo}>{porRevisar.length ? `${porRevisar.length} movimiento(s) sin clasificar (últimos 60 días)` : 'No hay movimientos sin clasificar para revisar'}</Text>
@@ -341,7 +291,7 @@ export default function Asistente() {
               <Text style={{ color: analizando ? c.muted : c.sobre, fontWeight: '800' }}>{analizando ? 'Analizando…' : 'Analizar mis movimientos (últimos 45 días)'}</Text>
             </Pressable>
             {avisoAn && <Text style={{ color: c.aviso, marginTop: 8 }}>{avisoAn}</Text>}
-            {esGemini && <Text style={[s.sub, { marginTop: 8 }]}>Se envían a Google los movimientos recientes (concepto, importe, fecha, hora, cuenta) y tus planificados pendientes. Requiere la versión nueva de la función “ia-clasificar”.</Text>}
+            <Text style={[s.sub, { marginTop: 8 }]}>Se envían a Google los movimientos recientes (concepto, importe, fecha, hora, cuenta) y tus planificados pendientes. Requiere la versión nueva de la función “ia-clasificar”.</Text>
           </Card>
 
           {hallazgos.length > 0 && (
@@ -395,7 +345,7 @@ export default function Asistente() {
 
         </>
       )}
-      <Tip id="ia-ayuda" emoji="💡">Tocá cualquier movimiento para editarlo por completo, como un gasto normal. Una vez revisado un movimiento no se vuelve a revisar, aunque descartes la sugerencia. Los modelos locales chicos se equivocan más que los grandes: por eso nada se aplica solo. Si va muy lento, usá un modelo más chico; si se equivoca mucho, uno más grande.</Tip>
+      <Tip id="ia-ayuda" emoji="💡">Tocá cualquier movimiento para editarlo por completo, como un gasto normal. Una vez revisado un movimiento no se vuelve a revisar, aunque descartes la sugerencia. La IA puede equivocarse: por eso nada se aplica solo.</Tip>
     </ScrollView>
     {altas > 0 && <BotonFijo titulo={`Aceptar las ${altas} muy seguras`} icono="check" onPress={aplicarAltas} />}
     </View>

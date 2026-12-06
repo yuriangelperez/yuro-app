@@ -59,6 +59,41 @@ export function detectarTransferencias(movs: Movimiento[], descartadas: Readonly
   return out.sort((a, b) => b.egreso.fecha.localeCompare(a.egreso.fecha));
 }
 
+// ───────── Transferencias entre cuentas propias que se unen solas ─────────
+// El aviso del banco destino ("Te transferiste $1.000") ya quedó como ingreso con su "entrante" pendiente; si Mercado Pago bajó el
+// egreso "Transferencia enviada a CBU/CVU" del mismo importe, son la misma operación: se une sin preguntar.
+import type { Entrante } from './entrantes';
+
+const PINTA_TRANSFERENCIA = /transferencia enviada|cbu|cvu|transferiste|enviaste|transferencia a /i;
+const VENTANA_PROPIAS_MIN = 120;
+const centavos = (n: number) => Math.round(n * 100) / 100;
+
+export function unirPropias(movs: Movimiento[], entrantes: Entrante[]): { egreso: Movimiento; ingreso: Movimiento }[] {
+  const usados = new Set<string>();
+  const out: { egreso: Movimiento; ingreso: Movimiento }[] = [];
+  for (const en of entrantes) {
+    const ingreso = movs.find((m) => m.id === en.movId);
+    if (!ingreso || ingreso.tipo !== 'Ingreso') continue;
+    const monto = centavos(ingreso.valor);
+    let mejor: { e: Movimiento; peso: number } | null = null;
+    for (const e of movs) {
+      if (e.tipo !== 'Egreso' || usados.has(e.id) || e.moneda !== ingreso.moneda || centavos(Math.abs(e.valor)) !== monto) continue;
+      if (dias(e.fecha, ingreso.fecha) > 1 || !PINTA_TRANSFERENCIA.test(e.concepto)) continue;
+      if (e.cuentaId && ingreso.cuentaId ? e.cuentaId === ingreso.cuentaId : norm(e.metodo) === norm(ingreso.metodo)) continue; // tiene que ser otra cuenta
+      const he = minutos(e.hora);
+      const hi = minutos(ingreso.hora);
+      const dm = he !== null && hi !== null && e.fecha === ingreso.fecha ? Math.abs(he - hi) : 0;
+      if (dm > VENTANA_PROPIAS_MIN) continue;
+      const peso = dm + dias(e.fecha, ingreso.fecha) * 1440;
+      if (!mejor || peso < mejor.peso) mejor = { e, peso };
+    }
+    if (!mejor) continue;
+    usados.add(mejor.e.id);
+    out.push({ egreso: mejor.e, ingreso });
+  }
+  return out;
+}
+
 // ───────── Depósitos a una reserva ─────────
 // Plata que pasaste de la cuenta principal a una reserva (ej. Mercado Pago → "MP Reserva - Gastos") suele quedar cargada como un gasto
 // de categoría "Reserva" dentro de la propia reserva. No es un gasto: es una transferencia entre tus cuentas.

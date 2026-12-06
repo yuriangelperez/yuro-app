@@ -2,6 +2,7 @@ import { Link, router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { avisar, confirmar } from '../src/alerta';
+import { AHORRO_GENERAL, ahorrosPorNombre, saldoDeAhorro, validarRetiro } from '../src/ahorros';
 import { emparejar } from '../src/planificados';
 import { descripcion as descripcionRec } from '../src/recurrentes';
 import { emojiCuenta } from '../src/proveedores';
@@ -12,6 +13,7 @@ import { Icono, type NombreIcono, iconoCuenta, iconoMetodo } from '../src/iconos
 import type { Moneda, Movimiento, Tipo } from '../src/types';
 import { evaluarMonto, limpiarMonto, operarMonto } from '../src/calc';
 import ComoSeRegistro from '../src/ComoSeRegistro';
+import DesdeFoto from '../src/DesdeFoto';
 import DetalleMovimiento from '../src/DetalleMovimiento';
 import { BarraAccion, Boton, centrado, Chip, Encabezado, Interruptor, MAX_FORM, NuevaCategoria, PantallaTeclado, Segmentado, SelectorFecha, SelectorMoneda, tap } from '../src/ui';
 import { horaAhora, hoyYmd, mesActual, money, ymdMenos } from '../src/util';
@@ -88,7 +90,10 @@ const Operaciones = ({ onOp }: { onOp: (op: '+' | '−' | '=') => void }) => (
 
 export default function Nuevo() {
   // monto/tipo vienen de la calculadora; plan=1 abre la pantalla para planificar y planId para editar un planificado
-  const { id, fecha: fechaParam, monto: montoParam, tipo: tipoParam, plan: planParam, planId } = useLocalSearchParams<{ id?: string; fecha?: string; monto?: string; tipo?: string; plan?: string; planId?: string }>();
+  // categoria/retiro: desde Ahorros, para sumar o retirar de un ahorro con nombre
+  const { id, fecha: fechaParam, monto: montoParam, tipo: tipoParam, plan: planParam, planId, categoria: categoriaParam, retiro: retiroParam, moneda: monedaParam, concepto: conceptoParam, hora: horaParam, metodo: metodoParam, cuentaDestino: destinoParam, desdeFoto } = useLocalSearchParams<{ id?: string; fecha?: string; monto?: string; tipo?: string; plan?: string; planId?: string; categoria?: string; retiro?: string; moneda?: string; concepto?: string; hora?: string; metodo?: string; cuentaDestino?: string; desdeFoto?: string }>();
+  // desdeFoto=1: los demás parámetros vienen de leer un ticket con la IA (precarga; nada se guardó todavía)
+  const deFoto = desdeFoto === '1' && !id;
   const porAnio = useFinanzas((s) => s.porAnio);
   const { guardar, eliminar, cotizaciones, guardarPlanificado, borrarPlanificado } = useFinanzas();
   const planificados = useFinanzas((st) => st.planificados);
@@ -102,9 +107,9 @@ export default function Nuevo() {
   // Un movimiento ya cargado se abre primero en modo lectura (detalle); el lápiz pasa al formulario
   const [viendo, setViendo] = useState(!!previo);
 
-  const [tipo, setTipo] = useState<Tipo>(previo?.tipo ?? planEdit?.tipo ?? (tipoParam === 'Ingreso' ? 'Ingreso' : tipoParam === 'Ahorro' ? 'Ahorro' : 'Egreso'));
+  const [tipo, setTipo] = useState<Tipo>(previo?.tipo ?? planEdit?.tipo ?? (tipoParam === 'Ingreso' ? 'Ingreso' : tipoParam === 'Ahorro' ? 'Ahorro' : deFoto && tipoParam === 'Transferencia' ? 'Transferencia' : 'Egreso'));
   const [expr, setExpr] = useState(previo ? aExpr(Math.abs(previo.valor)) : planEdit ? aExpr(Math.abs(planEdit.valor)) : montoParam ?? '');
-  const [moneda, setMoneda] = useState<Moneda>(previo?.moneda ?? planEdit?.moneda ?? 'ARS');
+  const [moneda, setMoneda] = useState<Moneda>(previo?.moneda ?? planEdit?.moneda ?? (monedaParam === 'USD' || monedaParam === 'USDT' ? monedaParam : 'ARS'));
   const [expr2, setExpr2] = useState(''); // lo que recibís en un cambio
   const [moneda2, setMoneda2] = useState<Moneda>('USD');
   const [auto, setAuto] = useState<'a' | 'b' | null>(null); // en un cambio, el monto que se calcula solo con la cotización
@@ -121,17 +126,20 @@ export default function Nuevo() {
   const yaRecurrente = previo && recurrentes.find((r) => r.tipo === previo.tipo && r.concepto.trim().toLowerCase() === previo.concepto.trim().toLowerCase());
   const [campo, setCampo] = useState<'a' | 'b' | null>(null); // monto que se está escribiendo
   const enfocarAlAbrir = !previo && !planEdit; // alta nueva: el teclado numérico se abre solo
-  const [concepto, setConcepto] = useState(previo?.concepto ?? planEdit?.concepto ?? '');
-  const [metodo, setMetodo] = useState(previo?.metodo ?? (planEdit?.metodo || 'Efectivo'));
+  const [concepto, setConcepto] = useState(previo?.concepto ?? planEdit?.concepto ?? (deFoto ? conceptoParam ?? '' : ''));
+  const [metodo, setMetodo] = useState(previo?.metodo ?? (planEdit?.metodo || (deFoto && metodoParam) || 'Efectivo'));
   const cuentas = useFinanzas((st) => st.cuentas);
   const hojaConectada = useFinanzas((st) => !!st.url && !st.nubeUid); // la hoja de Google no tiene columnas para cuentas
   const cuentasActivas = useMemo(() => cuentas.filter((x) => x.activa || x.id === previo?.cuentaId || x.id === previo?.cuentaDestinoId), [cuentas, previo]);
-  const [origenId, setOrigenId] = useState<string | null>(previo?.tipo === 'Transferencia' ? previo.cuentaId ?? null : null);
-  const [destinoId, setDestinoId] = useState<string | null>(previo?.tipo === 'Transferencia' ? previo.cuentaDestinoId ?? null : null);
-  const [categoria, setCategoria] = useState(previo?.categoria ?? planEdit?.categoria ?? '');
+  const idPorNombre = (n?: string) => (deFoto && n ? cuentas.find((x) => x.activa && x.nombre.toLowerCase() === n.toLowerCase())?.id ?? null : null);
+  const [origenId, setOrigenId] = useState<string | null>(previo?.tipo === 'Transferencia' ? previo.cuentaId ?? null : idPorNombre(metodoParam));
+  const [destinoId, setDestinoId] = useState<string | null>(previo?.tipo === 'Transferencia' ? previo.cuentaDestinoId ?? null : idPorNombre(destinoParam));
+  const [categoria, setCategoria] = useState(previo?.categoria ?? planEdit?.categoria ?? (tipoParam === 'Ahorro' || deFoto ? categoriaParam ?? '' : ''));
+  // Ahorro: guardar (valor negativo) o retirar (positivo, vuelve a "disponible"; no es ingreso)
+  const [retirando, setRetirando] = useState(previo ? previo.tipo === 'Ahorro' && previo.valor > 0 : retiroParam === '1');
   const [categoria2, setCategoria2] = useState(previo?.categoria2 ?? planEdit?.categoria2 ?? '');
   // Al planificar en otro mes, arranca en ese mes
-  const [fecha, setFecha] = useState(previo?.fecha ?? planEdit?.fecha ?? (modoPlan && mesElegido !== mesActual() ? `${mesElegido}-01` : hoyYmd()));
+  const [fecha, setFecha] = useState(previo?.fecha ?? planEdit?.fecha ?? (deFoto && fechaParam && /^\d{4}-\d{2}-\d{2}$/.test(fechaParam) ? fechaParam : modoPlan && mesElegido !== mesActual() ? `${mesElegido}-01` : hoyYmd()));
   const cuotasDe = previo ?? planEdit;
   const [cumplidas, setCumplidas] = useState(cuotasDe?.cuotasCumplidas != null ? String(cuotasDe.cuotasCumplidas) : '');
   const [totales, setTotales] = useState(cuotasDe?.cuotasTotales != null ? String(cuotasDe.cuotasTotales) : '');
@@ -193,12 +201,18 @@ export default function Nuevo() {
   const a = evaluar(expr);
   const b = evaluar(expr2);
   // Monto escrito en pesos y convertido a la moneda elegida (por defecto en ahorros nuevos en USD/USDT)
-  const enArs = moneda !== 'ARS' && !cambioDoble && (entradaArs ?? (tipo === 'Ahorro' && !previo && !planEdit));
+  const retiro = tipo === 'Ahorro' && retirando;
+  const enArs = moneda !== 'ARS' && !cambioDoble && (entradaArs ?? (tipo === 'Ahorro' && !retiro && !previo && !planEdit));
   const convertido = enArs ? convertir(a, 'ARS', moneda, cotizaciones) : null;
-  const ahorroConPesos = tipo === 'Ahorro' && moneda !== 'ARS' && !previo && !modoPlan && desdePesos;
-  const puedePlanificar = (tipo === 'Ingreso' || tipo === 'Egreso' || tipo === 'Ahorro') && !cambioDoble && !modoPlan; // en modo planificado ya lo es
+  const ahorroConPesos = tipo === 'Ahorro' && !retiro && moneda !== 'ARS' && !previo && !modoPlan && desdePesos;
+  const puedePlanificar = (tipo === 'Ingreso' || tipo === 'Egreso' || tipo === 'Ahorro') && !retiro && !cambioDoble && !modoPlan; // en modo planificado ya lo es; un retiro no se planifica
+  // Ahorros con nombre (de lo que ya registraste) para elegir en vez de las categorías de gasto
+  const ahorrosExistentes = useMemo(() => ahorrosPorNombre(todos, hoyYmd()).map((x) => x.nombre).filter((n) => n !== AHORRO_GENERAL), [todos]);
+  const [nuevoAhorro, setNuevoAhorro] = useState(false); // escribiendo el nombre de un ahorro nuevo
+  const nombresAhorro = unir(ahorrosExistentes, [!nuevoAhorro && categoria.trim() && categoria.trim() !== 'Ahorro' && categoria.trim() !== AHORRO_GENERAL ? categoria.trim() : '']);
+  const nombreAhorro = categoria.trim() && categoria.trim() !== 'Ahorro' ? categoria.trim() : AHORRO_GENERAL;
   const planesPendientes = useMemo(() => planificados.filter((p) => p.estado === 'pendiente' && p.tipo === tipo), [planificados, tipo]);
-  const puedeRepetir = tipo !== 'Cambio' && !esTransf && !ahorroConPesos && !(credito && totales) && !yaRecurrente && !modoPlan; // lo que se repite ya está en Recurrentes
+  const puedeRepetir = tipo !== 'Cambio' && !retiro && !esTransf && !ahorroConPesos && !(credito && totales) && !yaRecurrente && !modoPlan; // lo que se repite ya está en Recurrentes
   // Cotización implícita del cambio: cuántas unidades de la moneda "fuerte" por 1
   const tasa = cambioDoble && a > 0 && b > 0 && moneda !== moneda2
     ? moneda === 'ARS' ? `1 ${moneda2} = ${money(a / b)}` : moneda2 === 'ARS' ? `1 ${moneda} = ${money(b / a)}` : `1 ${moneda} = ${(b / a).toFixed(4).replace('.', ',')} ${moneda2}`
@@ -248,9 +262,14 @@ export default function Nuevo() {
     } else if (!concepto.trim()) return avisar('Ingresá un concepto');
     if (enArs && !convertido) return avisar(`Falta la cotización de ${moneda}: cargala en Ajustes o escribí el monto en ${moneda}`);
     // Como en tu hoja: ingresos en positivo; egresos y ahorros en negativo. "Cambio" conserva su signo.
-    const signo = tipo === 'Ingreso' || esTransf ? 1 : tipo === 'Cambio' || tipo === 'Deuda' || tipo === 'Pago deuda' ? Math.sign(previo?.valor ?? -1) || -1 : -1;
+    const signo = tipo === 'Ingreso' || esTransf || retiro ? 1 : tipo === 'Cambio' || tipo === 'Deuda' || tipo === 'Pago deuda' ? Math.sign(previo?.valor ?? -1) || -1 : -1;
     const monto = Math.round((enArs ? convertido! : a) * 100) / 100; // en la moneda del movimiento
     const valor = signo * monto;
+    if (retiro) {
+      // No se puede retirar más de lo que hay en ese ahorro (sin contar este mismo movimiento si se está editando)
+      const error = validarRetiro(monto, saldoDeAhorro(todos, nombreAhorro, moneda, hoyYmd(), previo?.id));
+      if (error) return avisar(error);
+    }
     const pesos = enArs ? signo * Math.round(a * 100) / 100 : enPesos(valor, moneda); // columna C de la hoja
     if (ahorroConPesos && pesos === null) return avisar(`Falta la cotización de ${moneda}: cargala en Ajustes`);
     tap(true);
@@ -282,7 +301,7 @@ export default function Nuevo() {
     // Con un planificado elegido el id se define acá para poder vincularlo cuando el movimiento esté guardado
     const idPropio = planCumple ? (nubeUid ? nuevoId() : `n-${Date.now()}${Math.random().toString(36).slice(2, 6)}`) : undefined;
     const mov = {
-      id: previo?.id ?? idPropio, fecha, hora: previo?.hora ?? horaAhora(), valor, valorArs: pesos, tipo, moneda,
+      id: previo?.id ?? idPropio, fecha, hora: previo?.hora ?? (deFoto && /^\d{2}:\d{2}$/.test(horaParam ?? '') ? horaParam! : horaAhora()), valor, valorArs: pesos, tipo, moneda,
       concepto: esTransf ? concepto.trim() || `Transferencia ${origen!.nombre} → ${destino!.nombre}` : concepto.trim(),
       metodo: esTransf ? origen!.nombre : metodo, categoria: esTransf ? '' : categoria, categoria2: esTransf ? '' : categoria2,
       // Si cambió el método, la cuenta se vuelve a buscar por nombre al guardar
@@ -370,7 +389,9 @@ export default function Nuevo() {
   const tiposOtros = modoPlan ? [] : tiposVisibles.filter((x) => !tiposPrincipales.includes(x)); // lo planificado es solo gasto, ingreso o ahorro
   const colorTipo = (t: Tipo) => TIPOS.find((x) => x.t === t)?.color ?? c.accent;
   const hayOpciones = (puedeCuotas && !cambioDoble) || puedePlanificar || puedeRepetir || !!yaRecurrente;
-  const textoGuardar = modoPlan ? (planEdit ? 'Guardar cambios' : 'Guardar planificado') : previo ? (puedePlanificar && esPlan && !planDePrevio && !planYaPaso ? 'Pasar a pendiente' : 'Guardar cambios') : cambioDoble ? 'Registrar cambio' : puedePlanificar && esPlan && planSel === 'nuevo' ? 'Guardar como pendiente' : 'Guardar';
+  // Al pasar de/hacia Ahorro la categoría no sirve: allá es el nombre del ahorro
+  const cambiarTipo = (t: Tipo) => { if ((t === 'Ahorro') !== (tipo === 'Ahorro')) { setCategoria(''); setNuevoAhorro(false); } setTipo(t); };
+  const textoGuardar = modoPlan ? (planEdit ? 'Guardar cambios' : 'Guardar planificado') : retiro && !previo ? `Retirar de ${nombreAhorro}` : tipo === 'Ahorro' && !previo ? `Guardar en ${nombreAhorro}` : previo ? (puedePlanificar && esPlan && !planDePrevio && !planYaPaso ? 'Pasar a pendiente' : 'Guardar cambios') : cambioDoble ? 'Registrar cambio' : puedePlanificar && esPlan && planSel === 'nuevo' ? 'Guardar como pendiente' : 'Guardar';
 
   if (previo && viendo) return (
     <>
@@ -385,6 +406,13 @@ export default function Nuevo() {
     <Encabezado atras ancho={MAX_FORM} titulo={modoPlan ? (planEdit ? 'Editar planificado' : 'Nuevo planificado') : previo ? 'Editar movimiento' : 'Nuevo movimiento'}
       sub={modoPlan ? 'Todavía no pasó: no toca tus saldos' : undefined} />
     <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 32, ...centrado(MAX_FORM) }} keyboardShouldPersistTaps="handled">
+      {deFoto && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, marginBottom: 12, borderRadius: radio.l, borderWidth: 1, borderColor: suave(c.aviso, '55'), backgroundColor: suave(c.aviso, '14') }}>
+          <Icono nombre="chispa" color={c.aviso} size={20} />
+          <Text style={{ color: c.text, flex: 1, fontSize: 14, lineHeight: 19 }}>Leído de la foto: revisá antes de guardar.</Text>
+        </View>
+      )}
+      {!previo && !planEdit && !modoPlan && !deFoto && <DesdeFoto />}
       {/* Monto(s) */}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
         <Text style={{ ...tipoTxt.etiqueta, color: c.muted }}>{cambioDoble ? 'Entregás' : 'Monto'}</Text>
@@ -411,7 +439,7 @@ export default function Nuevo() {
           : undefined
         }
       />
-      {tipo === 'Ahorro' && moneda !== 'ARS' && !previo && (
+      {tipo === 'Ahorro' && !retiro && moneda !== 'ARS' && !previo && (
         <View style={{ backgroundColor: c.card, borderRadius: radio.l, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: c.border }}>
           <Text style={{ color: c.muted, fontSize: 13, marginBottom: 8 }}>¿Con qué plata ahorrás?</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
@@ -445,7 +473,12 @@ export default function Nuevo() {
       )}
       <Operaciones onOp={operar} />
       {/* Tipo */}
-      <Segmentado opciones={tiposPrincipales.map((x) => ({ valor: x.t, label: x.label }))} valor={tipo} onChange={setTipo} colorDe={colorTipo} />
+      <Segmentado opciones={tiposPrincipales.map((x) => ({ valor: x.t, label: x.label }))} valor={tipo} onChange={cambiarTipo} colorDe={colorTipo} />
+      {tipo === 'Ahorro' && !modoPlan && (
+        <View style={{ marginTop: 8 }}>
+          <Segmentado opciones={[{ valor: 'guardar', label: 'Guardar' }, { valor: 'retirar', label: 'Retirar' }]} valor={retirando ? 'retirar' : 'guardar'} onChange={(v) => setRetirando(v === 'retirar')} color={c.ahorro} />
+        </View>
+      )}
       {tiposOtros.length > 0 && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
           {tiposOtros.map((x) => {
@@ -460,7 +493,7 @@ export default function Nuevo() {
           })}
         </View>
       )}
-      <Text style={{ ...tipoTxt.sub, color: c.muted, marginTop: 8, marginBottom: 16, marginLeft: 4 }}>{AYUDA[tipo]}{modoPlan ? ' Queda pendiente en Planificados y no cuenta en tus saldos hasta que se cumpla.' : ''}</Text>
+      <Text style={{ ...tipoTxt.sub, color: c.muted, marginTop: 8, marginBottom: 16, marginLeft: 4 }}>{retiro ? 'Plata que sacás de un ahorro: vuelve a tu dinero libre. No cuenta como ingreso.' : AYUDA[tipo]}{modoPlan ? ' Queda pendiente en Planificados y no cuenta en tus saldos hasta que se cumpla.' : ''}</Text>
 
 
       {/* Concepto + sugerencias */}
@@ -487,7 +520,18 @@ export default function Nuevo() {
       )}
 
       {/* Categoría */}
-      {!cambioDoble && !esTransf && (
+      {!cambioDoble && tipo === 'Ahorro' && (
+        <>
+          <Etiqueta t="¿En qué ahorro?" />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            <Chip label={AHORRO_GENERAL} on={nombreAhorro === AHORRO_GENERAL && !nuevoAhorro} color={c.ahorro} onPress={() => { setNuevoAhorro(false); setCategoria(''); }} />
+            {nombresAhorro.map((x) => <Chip key={x} label={x} on={nombreAhorro === x && !nuevoAhorro} color={c.ahorro} onPress={() => { setNuevoAhorro(false); setCategoria(x); }} />)}
+            <Chip label="+ Nuevo ahorro" on={nuevoAhorro} color={c.ahorro} onPress={() => { setNuevoAhorro(true); setCategoria(''); }} />
+          </View>
+          {nuevoAhorro && <TextInput style={input} placeholder="Nombre del ahorro (ej. Viaje, Emergencias)" placeholderTextColor={c.muted} value={categoria} onChangeText={setCategoria} onFocus={() => setCampo(null)} autoFocus />}
+        </>
+      )}
+      {!cambioDoble && !esTransf && tipo !== 'Ahorro' && (
         <>
           <Etiqueta t="Categoría" />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4, marginBottom: 6 }}>

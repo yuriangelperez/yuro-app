@@ -154,7 +154,7 @@ export default function Revisar() {
       {total === 0 ? (
         <Vacio icono="check" color={c.ingreso} titulo="Todo en orden" texto="No encontré duplicados, montos raros ni cuotas que no cierren." />
       ) : (
-        <Hero etiqueta="Para revisar" valor={`${total} ${total === 1 ? 'cosa' : 'cosas'}`} color={c.aviso} nota="Después mirá en “Efectivo y digital” que tus saldos coincidan."
+        <Hero etiqueta="Para revisar" valor={`${total} ${total === 1 ? 'cosa' : 'cosas'}`} color={c.aviso} nota="Después mirá en “Cuentas” que tus saldos coincidan."
           derecha={<View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: suave(c.aviso, '26'), alignItems: 'center', justifyContent: 'center' }}><Icono nombre="alerta" color={c.aviso} size={22} /></View>} />
       )}
 

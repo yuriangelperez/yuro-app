@@ -74,7 +74,7 @@ export default function DetalleMovimiento({ m, onEditar, onEliminar }: { m: Movi
           <Avatar categoria={categoria || (m.tipo === 'Transferencia' ? 'Transferencia' : m.tipo === 'Ahorro' ? 'Ahorro' : '')} metodo={m.metodo} tipo={m.tipo} size={64} />
           <Text style={{ color: c.text, fontSize: 17, fontWeight: '600', marginTop: 12, textAlign: 'center' }} numberOfLines={2}>{m.concepto || TIPO_TXT[m.tipo]}</Text>
           <View style={{ marginTop: 4 }}>
-            <Cifra texto={(ingreso && m.valor > 0 ? '+' : '') + money(m.valor, m.moneda)} size={44} color={colorMonto} />
+            <Cifra texto={((ingreso || m.tipo === 'Ahorro') && m.valor > 0 ? '+' : '') + money(m.valor, m.moneda)} size={44} color={colorMonto} />
           </View>
           {m.moneda !== 'ARS' && m.valorArs != null && <Text style={{ color: c.muted, fontSize: 13, marginTop: 2 }}>≈ {money(m.valorArs)} con la cotización del día</Text>}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 14 }}>

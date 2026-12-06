@@ -52,6 +52,7 @@ object Cola {
     val p = prefs(ctx)
     return JSONObject()
       .put("conectado", p.getLong(CONECTADO, 0)).put("desconectado", p.getLong(DESCONECTADO, 0))
+      .put("vivo", NotificacionesService.vivo)
       .put("vista", p.getLong("vista", 0)).put("vistaPaquete", p.getString("vistaPaquete", "")).put("vistas", p.getInt("vistas", 0))
       .toString()
   }

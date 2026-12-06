@@ -5,13 +5,25 @@
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
   <!-- Para que el teléfono no se duerma mientras la tarea en segundo plano guarda el aviso -->
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- Para mantener el lector de avisos en primer plano (con una notificación silenciosa) y que el teléfono no lo corte -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <!-- Para ver qué apps con ícono hay instaladas (Android 11+) y que elijas de cuáles leer avisos; sin pedir QUERY_ALL_PACKAGES -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
+  </queries>
   <application>
     <!-- Servicio que Android le da a la app cuando el usuario activa "Acceso a notificaciones" -->
     <service
       android:name="expo.modules.yuronotificaciones.NotificacionesService"
       android:label="Yuro"
       android:exported="true"
+      android:foregroundServiceType="specialUse"
       android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Mantener activa la lectura de avisos de bancos que el usuario activó" />
       <intent-filter>
         <action android:name="android.service.notification.NotificationListenerService" />
       </intent-filter>

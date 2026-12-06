@@ -476,7 +476,7 @@ export const tap = (fuerte = false) => {
   (fuerte ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium) : Haptics.selectionAsync()).catch(() => {});
 };
 
-export const colorValor = (m: Movimiento) => (m.tipo === 'Deuda' || m.tipo === 'Pago deuda' ? c.deuda : m.tipo === 'Transferencia' ? c.transferencia : m.tipo === 'Ingreso' || m.valor > 0 ? c.ingreso : m.tipo === 'Ahorro' ? c.ahorro : c.gasto);
+export const colorValor = (m: Movimiento) => (m.tipo === 'Deuda' || m.tipo === 'Pago deuda' ? c.deuda : m.tipo === 'Transferencia' ? c.transferencia : m.tipo === 'Ahorro' ? c.ahorro : m.tipo === 'Ingreso' || m.valor > 0 ? c.ingreso : c.gasto); // un retiro de ahorro (valor positivo) sigue en color ahorro: no es un ingreso
 
 // Iniciales de una app o banco para su "logo" (Naranja X → NX, Santander → S)
 const iniciales = (nombre: string) => {
@@ -940,7 +940,7 @@ export const Fila = ({ m, conFecha = true }: { m: Movimiento; conFecha?: boolean
   <Link href={{ pathname: '/nuevo', params: { id: m.id, fecha: m.fecha } }} asChild>
     {/* Estilo fijo: con Link asChild los estilos-función se pierden en web */}
     <Pressable style={StyleSheet.flatten([s.fila, sinCategoria(m) && { marginVertical: 3, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: suave(c.aviso, '66'), backgroundColor: suave(c.aviso, '0f') }])} android_ripple={{ color: c.card2 }}>
-      <Avatar metodo={m.metodo} tipo={m.tipo} categoria={m.categoria || (m.tipo === 'Ahorro' || m.tipo === 'Cambio' ? m.tipo : m.tipo === 'Transferencia' ? 'Transferencia' : m.tipo === 'Deuda' || m.tipo === 'Pago deuda' ? 'Deuda' : '')} />
+      <Avatar metodo={m.metodo} tipo={m.tipo} categoria={m.tipo === 'Ahorro' ? 'Ahorro' : m.categoria || (m.tipo === 'Cambio' ? m.tipo : m.tipo === 'Transferencia' ? 'Transferencia' : m.tipo === 'Deuda' || m.tipo === 'Pago deuda' ? 'Deuda' : '')} />
       <View style={{ flex: 1, marginLeft: 12 }}>
         <Text style={s.titulo} numberOfLines={1}>{m.concepto}{planificado ? ' · planificado' : ''}{programado ? ' · programado' : ''}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
@@ -948,7 +948,7 @@ export const Fila = ({ m, conFecha = true }: { m: Movimiento; conFecha?: boolean
         <Text style={[s.sub, { flex: 1, marginTop: 0 }]} numberOfLines={1}>
           {programado ? `Programado para el ${fechaCorta(m.fecha)} · ` : planificado ? 'Planificado · ' : ''}
           {sinCategoria(m) && <Text style={{ color: c.aviso }}>¿Qué categoría es? · </Text>}
-          {[sinCategoria(m) ? '' : m.categoria || m.tipo, donde].filter(Boolean).join(' · ')}
+          {[m.tipo === 'Ahorro' ? `${m.valor > 0 ? 'Retiro de ahorro' : 'Ahorro'}${m.categoria && m.categoria !== 'Ahorro' ? ` · ${m.categoria}` : ''}` : sinCategoria(m) ? '' : m.categoria || m.tipo, donde].filter(Boolean).join(' · ')}
           {m.origen === 'notificacion' && <Text style={{ color: c.ia, fontWeight: '600' }}> · ϟ Auto</Text>}
           {conFecha ? ` · ${fechaCorta(m.fecha)}` : ''}
           {m.cuotasTotales ? ` · cuota ${m.cuotasCumplidas ?? 0}/${m.cuotasTotales}` : ''}
@@ -957,7 +957,7 @@ export const Fila = ({ m, conFecha = true }: { m: Movimiento; conFecha?: boolean
       </View>
       <View style={{ alignItems: 'flex-end' }}>
         {/* Como en las capturas: los gastos en blanco (el rojo queda para alertas); ingresos verdes, ahorro y transferencias con su color */}
-        <Cifra texto={(m.tipo === 'Ingreso' && m.valor > 0 ? '+' : '') + money(m.valor, m.moneda)} size={15} peso="700" color={m.tipo === 'Egreso' && m.valor < 0 ? c.text : colorValor(m)} />
+        <Cifra texto={((m.tipo === 'Ingreso' || m.tipo === 'Ahorro') && m.valor > 0 ? '+' : '') + money(m.valor, m.moneda)} size={15} peso="700" color={m.tipo === 'Egreso' && m.valor < 0 ? c.text : colorValor(m)} />
         {!!m.hora && <Text style={{ color: c.muted, fontSize: 12, marginTop: 2 }}>{m.hora}</Text>}
         {m.moneda !== 'ARS' && m.valorArs != null && <Text style={{ color: c.muted, fontSize: 11 }}>≈ {money(m.valorArs)}</Text>}
         <Pendiente id={m.id} />

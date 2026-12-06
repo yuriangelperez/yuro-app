@@ -1,13 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { disponible, estado, type EstadoServicio, leer, pedirPermisoAvisos, permisoAvisos, quitar, reconectar, setPalabras, tieneAcceso } from '../modules/yuro-notificaciones';
-import { buscarDuplicados } from './dedupe';
+import { type AvisoTexto, agregarAviso, type MapaAvisos, moverAvisoEn, recortarAvisos } from './avisosTexto';
+import { buscarDuplicados, esMetodoWallet, esMismoPagoWallet } from './dedupe';
 import { comparablesConAviso, transferenciaQueCubre } from './transferencias';
+import { servicioConectado } from './servicio';
 import { norm } from './util';
-import { interpretar, palabrasSegun } from './notifParser';
+import { interpretar, palabrasDesdeElegidas } from './notifParser';
 import type { Entrante } from './entrantes';
 import { nuevoId } from './nube';
-import { convertir, useFinanzas } from './store';
+import { categoriaAutomatica } from './reglas';
+import { categoriasActuales, convertir, useFinanzas } from './store';
 import type { Movimiento } from './types';
 
 // Lee las notificaciones de bancos y billeteras que el servicio de Android fue guardando y las convierte en movimientos.
@@ -20,7 +23,7 @@ export type EntradaLog = { t: number; app: string; texto: string; ok: boolean; c
 export const hayServicio = Platform.OS === 'android' && disponible;
 
 // "Empezar de cero": se borra también el historial de notificaciones leídas
-export const borrarLog = () => AsyncStorage.removeItem(LOG).catch(() => {});
+export const borrarLog = () => Promise.all([AsyncStorage.removeItem(LOG), AsyncStorage.removeItem('notificaciones-aviso-texto')]).catch(() => {});
 
 export const leerLog = async (): Promise<EntradaLog[]> => {
   try {
@@ -34,7 +37,24 @@ export const leerLog = async (): Promise<EntradaLog[]> => {
 export const appsPropias = () => useFinanzas.getState().proveedoresPropios.filter((p) => p.leerAvisos).map((p) => p.nombre);
 
 // Vuelve a pasarle al servicio la lista de apps a escuchar (al agregar, editar o quitar una propia)
-export const actualizarPalabras = async () => { if (hayServicio) setPalabras(palabrasSegun(await leerApagadas(), appsPropias())); };
+export const actualizarPalabras = async () => { if (hayServicio) setPalabras(await palabrasActuales()); };
+
+// Apps instaladas que elegiste leer (paquetes). null = nunca elegiste: rige la lista de siempre (leerApagadas).
+const ELEGIDAS = 'notificaciones-apps-elegidas';
+export const leerElegidas = async (): Promise<string[] | null> => {
+  try {
+    const t = await AsyncStorage.getItem(ELEGIDAS);
+    const l = t ? JSON.parse(t) : null;
+    return Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : null;
+  } catch {
+    return null;
+  }
+};
+export const guardarElegidas = async (elegidas: string[]) => {
+  await AsyncStorage.setItem(ELEGIDAS, JSON.stringify([...new Set(elegidas)]));
+  await actualizarPalabras(); // el servicio guarda solo esas apps desde ya
+};
+const palabrasActuales = async () => palabrasDesdeElegidas(await leerElegidas(), await leerApagadas(), appsPropias());
 
 // Apps que no se leen. Se guardan las apagadas (y no las elegidas) para que una app nueva de la lista quede activa sola.
 export const leerApagadas = async (): Promise<string[]> => {
@@ -46,11 +66,10 @@ export const leerApagadas = async (): Promise<string[]> => {
 };
 export const guardarApagadas = async (apagadas: string[]) => {
   await AsyncStorage.setItem(APAGADAS, JSON.stringify(apagadas));
-  if (hayServicio) setPalabras(palabrasSegun(apagadas, appsPropias())); // el servicio deja de guardar esas apps desde ya
+  if (hayServicio) setPalabras(palabrasDesdeElegidas(await leerElegidas(), apagadas, appsPropias())); // el servicio deja de guardar esas apps desde ya
 };
 
-// ¿Android conectó de verdad el servicio? (el permiso puede estar dado y el servicio sin enlazar)
-export const servicioConectado = (e: EstadoServicio | null) => !e || (e.conectado > 0 && e.conectado >= e.desconectado); // APK viejo sin datos: se asume que sí
+export { servicioConectado };
 export const estadoServicio = estado;
 
 // Las notificaciones propias de Yuro ("¿de qué cuenta vino?") necesitan permiso en Android 13+: se pide una sola vez sola;
@@ -78,6 +97,25 @@ export const movDeAviso = async (t: number): Promise<string | null> => {
   try { return (JSON.parse((await AsyncStorage.getItem(AVISO_MOV)) ?? '{}') as Record<string, string>)[String(t)] ?? null; } catch { return null; }
 };
 
+// Texto original de cada aviso, por id del movimiento: así "Cómo se registró" lo muestra aunque edites el concepto o pasen más de 30 avisos.
+// Vive solo en AsyncStorage del teléfono: no va dentro del Movimiento porque ese se sincroniza con la nube.
+const AVISO_TEXTO = 'notificaciones-aviso-texto';
+const leerAvisos = async (): Promise<MapaAvisos> => {
+  try { return JSON.parse((await AsyncStorage.getItem(AVISO_TEXTO)) ?? '{}'); } catch { return {}; }
+};
+const guardarAvisosTexto = async (nuevos: MapaAvisos) => {
+  if (!Object.keys(nuevos).length) return;
+  await AsyncStorage.setItem(AVISO_TEXTO, JSON.stringify(recortarAvisos({ ...(await leerAvisos()), ...nuevos }, 500)));
+};
+export const avisoDeMov = async (id: string): Promise<AvisoTexto | null> => (await leerAvisos())[id] ?? null;
+// Movimientos viejos: el aviso encontrado en el historial se ata a su id, así sigue apareciendo aunque después se edite
+export const fijarAviso = (id: string, a: AvisoTexto) => guardarAvisosTexto({ [id]: a });
+export const moverAviso = async (de: string, a: string) => {
+  const mapa = await leerAvisos();
+  const nuevo = moverAvisoEn(mapa, de, a);
+  if (nuevo !== mapa) await AsyncStorage.setItem(AVISO_TEXTO, JSON.stringify(nuevo));
+};
+
 type Resultado = { guardados: number; sinReconocer: number; leidas: number; yaCargadas: number };
 // Si ya está corriendo (ej. el ciclo al abrir la app y la notificación tocada a la vez), se espera esa misma pasada en vez de saltearla
 let enCurso: Promise<Resultado> | null = null;
@@ -90,22 +128,25 @@ async function procesar(): Promise<Resultado> {
   const nada = { guardados: 0, sinReconocer: 0, leidas: 0, yaCargadas: 0 };
   if (!hayServicio) return nada;
   {
-    setPalabras(palabrasSegun(await leerApagadas(), appsPropias())); // el servicio solo guarda las apps de la lista que elegiste
+    setPalabras(await palabrasActuales()); // el servicio solo guarda las apps de la lista que elegiste
     if (!tieneAcceso()) return nada;
     if (!servicioConectado(estado())) reconectar(); // permiso dado pero Android no enlazó el servicio: se lo pide de nuevo
     await pedirPermisoUnaVez().catch(() => {});
     const crudas = leer();
     if (!crudas.length) return nada;
 
-    const { porAnio, cotizaciones, guardar, cuentas } = useFinanzas.getState();
+    const { porAnio, cotizaciones, guardar, cuentas, reglas } = useFinanzas.getState();
     // Una notificación puede llegar dos veces (el banco la actualiza) o ser algo que ya cargaste a mano / bajó Mercado Pago:
     // se compara contra lo ya cargado (dedupe.ts). Dentro del mismo lote, misma hora e importe = la misma notificación repetida.
     const existentes = Object.values(porAnio).flat();
     const comparables = comparablesConAviso(existentes);
+    const conCategoria = existentes.filter((x) => x.categoria); // para aprender de lo que ya categorizaste
     const avisoMov: Record<string, string> = {};
+    let textos: MapaAvisos = {}; // texto original por id de movimiento
     const vistos = new Set<string>();
     const reclamados = new Set<string>(); // cada movimiento ya cargado cubre una sola notificación
     const nuevos: (Omit<Movimiento, 'id'> & { id?: string })[] = [];
+    const actualizados: Movimiento[] = []; // movimientos de Wallet que ahora tienen el método del banco
     const entrantes: Entrante[] = []; // plata que entró desde otra cuenta tuya: Yuro pregunta de cuál
     const log: EntradaLog[] = [];
     let yaCargadas = 0;
@@ -117,19 +158,40 @@ async function procesar(): Promise<Resultado> {
         log.push({ t: n.hora, app: n.app, texto, ok: false });
         continue;
       }
+      const aviso: AvisoTexto = { t: n.hora, app: n.app, texto: [n.titulo, n.texto].filter(Boolean).join(' · ') };
       const d = new Date(n.hora);
       const fecha = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
       const hora = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
       const clave = `${fecha}|${hora}|${r.valor}|${r.moneda}`;
       if (vistos.has(clave)) continue;
       vistos.add(clave);
-      const metodo = /mercado/i.test(n.app) ? 'Mercado pago' : n.app;
+      const metodo = /mercado/i.test(n.app) ? 'Mercado pago' : esMetodoWallet(n.app) ? 'Google Wallet' : n.app;
+      // Google Wallet y el banco avisan la misma compra: se queda un solo movimiento (el del banco manda en el método, Wallet en el concepto)
+      if (r.valor < 0) {
+        const pago = { fecha, hora, valor: r.valor, moneda: r.moneda, metodo };
+        const delLote = nuevos.find((x) => x.valor < 0 && esMismoPagoWallet(x, pago));
+        const guardado = delLote ? undefined : existentes.find((x) => x.valor < 0 && !reclamados.has(x.id) && esMismoPagoWallet(x, pago));
+        const previo = delLote ?? guardado;
+        if (previo) {
+          const id = previo.id!;
+          reclamados.add(id);
+          if (!esMetodoWallet(metodo)) { // llegó el banco: el movimiento de Wallet pasa a su cuenta
+            if (delLote) { delLote.metodo = metodo; delLote.cuentaId = null; } else actualizados.push({ ...guardado!, metodo, cuentaId: null });
+          }
+          avisoMov[n.hora] = id;
+          textos = agregarAviso(textos, id, aviso);
+          yaCargadas++;
+          log.push({ t: n.hora, app: n.app, texto, ok: true, concepto: `${r.concepto} (ya estaba cargado)`, valor: r.valor });
+          continue;
+        }
+      }
       // "Ingreso de dinero · X" se parece al de cualquier otra app: para esos solo cuenta que sea la misma cuenta
       const [dup] = buscarDuplicados([{ fecha, hora, valor: r.valor, moneda: r.moneda, concepto: r.propia ? '' : r.concepto, metodo }], comparables.filter((e) => !reclamados.has(e.id)));
       // Se descarta si es la misma operación (id, o importe+día con concepto/cuenta parecidos). Un "probable" de otra cuenta se carga.
       if (dup && (dup.exacto || dup.nivel === 'external_id')) {
         reclamados.add(dup.existente.id);
         avisoMov[n.hora] = dup.existente.id;
+        textos = agregarAviso(textos, dup.existente.id, aviso);
         yaCargadas++;
         log.push({ t: n.hora, app: n.app, texto, ok: true, concepto: `${r.concepto} (ya estaba cargado)`, valor: r.valor });
         continue;
@@ -140,6 +202,7 @@ async function procesar(): Promise<Resultado> {
       if (transf) {
         reclamados.add(transf.id);
         avisoMov[n.hora] = transf.id;
+        textos = agregarAviso(textos, transf.id, aviso);
         yaCargadas++;
         log.push({ t: n.hora, app: n.app, texto, ok: true, concepto: `${r.concepto} (ya estaba cargado como transferencia)`, valor: r.valor });
         continue;
@@ -148,18 +211,22 @@ async function procesar(): Promise<Resultado> {
       // Con id propio para abrirlo al tocar la notificación y para responder "¿de qué cuenta vino?" (mismo formato que usa guardar)
       const id = useFinanzas.getState().nubeUid ? nuevoId() : `n-${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
       avisoMov[n.hora] = id;
+      textos = agregarAviso(textos, id, aviso);
       if (r.propia) entrantes.push({ movId: id, app: n.app, valor: r.valor, moneda: r.moneda, fecha });
+      const tipo = r.valor > 0 ? 'Ingreso' : 'Egreso';
+      const categoria = r.propia ? null : categoriaAutomatica({ concepto: r.concepto, tipo, pista: r.pista }, reglas, conCategoria, categoriasActuales()); // un ingreso desde otra cuenta tuya no es de ninguna categoría
       nuevos.push({
         id, fecha, hora, concepto: r.concepto, valor: r.valor, moneda: r.moneda, valorArs: ars === null ? null : Math.round(ars * 100) / 100,
-        tipo: r.valor > 0 ? 'Ingreso' : 'Egreso', metodo, categoria: '', categoria2: '', origen: 'notificacion',
+        tipo, metodo, categoria: categoria ?? '', categoria2: '', origen: 'notificacion',
         cuotasCumplidas: null, cuotasTotales: null,
       });
       log.push({ t: n.hora, app: n.app, texto, ok: true, concepto: r.concepto, valor: r.valor });
     }
 
-    if (nuevos.length) await guardar(...nuevos);
+    if (nuevos.length || actualizados.length) await guardar(...actualizados, ...nuevos);
     if (entrantes.length) useFinanzas.setState((s) => ({ entrantes: [...s.entrantes, ...entrantes] }));
     await guardarAvisoMov(avisoMov);
+    await guardarAvisosTexto(textos);
     quitar(crudas.length); // recién ahora: si guardar fallara antes, las notificaciones siguen en la cola
     await AsyncStorage.setItem(LOG, JSON.stringify([...log.reverse(), ...(await leerLog())].slice(0, 30)));
     return { guardados: nuevos.length, sinReconocer: log.filter((x) => !x.ok).length, leidas: crudas.length, yaCargadas };

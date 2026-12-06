@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Icono } from './iconos';
-import { type EntradaLog, leerLog } from './notificaciones';
+import type { AvisoTexto } from './avisosTexto';
+import { avisoDeMov, fijarAviso, leerLog } from './notificaciones';
 import { resaltarAviso } from './notifParser';
 import { c, suave } from './theme';
 import type { Movimiento } from './types';
@@ -13,13 +14,19 @@ const p2 = (n: number) => String(n).padStart(2, '0');
 // Detalle de un movimiento que se anotó solo: muestra el aviso original con el monto, el comercio y la tarjeta resaltados.
 // El texto sale del historial de avisos leídos, que vive solo en este teléfono (se guardan los últimos 30).
 export default function ComoSeRegistro({ m }: { m: Movimiento }) {
-  const [aviso, setAviso] = useState<EntradaLog | null | undefined>(undefined);
+  const [aviso, setAviso] = useState<AvisoTexto | null | undefined>(undefined);
   useEffect(() => {
-    leerLog().then((log) => {
+    (async () => {
+      const guardado = await avisoDeMov(m.id);
+      if (guardado) return setAviso(guardado);
+      // Movimientos de antes de que se guardara el texto por id: se busca en el historial de los últimos 30 avisos
+      const log = await leerLog();
       const fecha = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
-      setAviso(log.find((x) => x.ok && x.concepto === m.concepto && x.valor === m.valor && fecha(x.t) === m.fecha) ?? null);
-    });
-  }, [m.concepto, m.valor, m.fecha]);
+      const e = log.find((x) => x.ok && x.concepto === m.concepto && x.valor === m.valor && fecha(x.t) === m.fecha);
+      if (e) fijarAviso(m.id, { t: e.t, app: e.app, texto: e.texto }).catch(() => {});
+      setAviso(e ?? null);
+    })().catch(() => setAviso(null));
+  }, [m.id, m.concepto, m.valor, m.fecha]);
   if (aviso === undefined) return null;
   const hora = aviso ? new Date(aviso.t) : null;
   return (

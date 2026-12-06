@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { Dona, type Porcion } from '../../src/charts';
 import { calcularCuotas } from '../../src/cuotas';
-import { convertir, movimientosDe, saldosAl, saldosPorCuenta, useConversor, useFinanzas, useAgenda, useAlertas, useMovimientosMes, useReservas, useResumenDeudas, useTransferenciasSugeridas, useDepositosReserva } from '../../src/store';
+import { convertir, movimientosDe, saldosAl, saldosPorCuenta, useConversor, useFinanzas, useAgenda, useAlertas, useMovimientosMes, useResumenDeudas, useTransferenciasSugeridas, useDepositosReserva } from '../../src/store';
 import { Icono, iconoDe } from '../../src/iconos';
 import { c, catInfo, suave } from '../../src/theme';
 import type { Moneda, Movimiento } from '../../src/types';
@@ -11,6 +11,9 @@ import { Barra, Card, Bloque, Cifra, CuadroIcono, EstadoSync, Fab, Fila, Hoja, P
 import { AccesosInicio, AnotadosHoy, BotonIcono, EncabezadoSeccion, Saludo, SugerenciaInicio } from '../../src/inicio';
 import { sincronizarMpAuto } from '../../src/mp';
 import { useResumenPlata } from '../../src/resumenPlata';
+import { resumenSimple } from '../../src/resumenSimple';
+import { esCuentaReserva } from '../../src/proveedores';
+import { moneyCorto } from '../../src/util';
 import { calcularQuedaria } from '../../src/proyeccion';
 import { descripcion as descRec, proxima as proxRec, tieneMovimiento } from '../../src/recurrentes';
 import { MESES, diasDelMes, etiquetaMes, fechaCorta, hoyYmd, masReciente, mesActual, money, pct, sumaMes } from '../../src/util';
@@ -92,7 +95,6 @@ export default function Resumen() {
   // Planificados + movimientos programados a futuro + suscripciones/recurrentes del mes (cada uno pendiente o cumplido)
   const agenda = useAgenda();
   const alertas = useAlertas();
-  const estadosReservas = useReservas();
   const resumenDeudas = useResumenDeudas().filter((r) => r.deuda.activa && !r.saldada);
   const cumplidosMes = agenda.filter((i) => i.estado === 'cumplido').length;
   const proximos = useMemo(() => [...agenda].sort((a, b) => (a.estado === b.estado ? a.fecha.localeCompare(b.fecha) : a.estado === 'pendiente' ? -1 : 1)).slice(0, 8), [agenda]);
@@ -130,29 +132,32 @@ export default function Resumen() {
   const { efectivoTotal, digitalTotal } = useMemo(() => {
     const porCuenta = saldosPorCuenta(porAnio, cuentas);
     let e = 0, d = 0;
-    // Solo la moneda habitual de cada cuenta (lo que cargás en Efectivo y digital): restos en otra moneda no cuentan
+    // Solo la moneda habitual de cada cuenta (lo que cargás en Cuentas): restos en otra moneda no cuentan
     for (const x of cuentas.filter((q) => q.activa && puede(q.moneda))) {
       const v = conv(porCuenta.get(x.id)?.[x.moneda] ?? 0, x.moneda);
       if (x.tipo === 'cash') e += v; else d += v;
     }
     return { efectivoTotal: e, digitalTotal: d };
   }, [porAnio, cuentas, vista, cot]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Lo que te queda en tus reservas (lo mismo que muestra la tarjeta "Reservas"), por moneda
-  const reservado = useMemo(() => {
-    const out: Partial<Record<Moneda, number>> = {};
-    for (const e of estadosReservas) out[e.reserva.moneda] = (out[e.reserva.moneda] ?? 0) + Math.max(0, e.queda);
-    return out;
-  }, [estadosReservas]);
-  // "Te quedaría": lo que hay hoy en tus cuentas (sin reservas ni Binance) + lo que falta cobrar − lo que falta pagar, con las reservas cubriendo pagos
+  // "Te quedaría": lo que hay hoy en tus cuentas (sin reservas ni Binance) + lo que falta cobrar − lo que falta pagar
   const quedaria = useMemo(
     () => calcularQuedaria({
       cuentas, saldos: saldosPorCuenta(porAnio, cuentas), pendientes: pendientesAgenda, recurrentes, conv, puede,
       ahorrado: Object.fromEntries(saldos.map((x) => [x.moneda, x.ahorrado])),
-      reservado,
+      reservado: {}, // las reservas ya no tienen pantalla: nada cubre los pagos pendientes
     }),
-    [cuentas, porAnio, pendientesAgenda, recurrentes, saldos, reservado, vista, cot], // eslint-disable-line react-hooks/exhaustive-deps
+    [cuentas, porAnio, pendientesAgenda, recurrentes, saldos, vista, cot], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const totalTodo = saldos.reduce((a, x) => a + conv(x.total, x.moneda), 0);
+  // Resumen simple del hero: disponible para gastar, total y apartado (ahorros + cuentas de reserva)
+  const simple = useMemo(() => {
+    const porCuenta = saldosPorCuenta(porAnio, cuentas);
+    const enReservas: Record<Moneda, number> = { ARS: 0, USD: 0, USDT: 0 };
+    for (const q of cuentas.filter((x) => x.activa && esCuentaReserva(x))) for (const mon of ['ARS', 'USD', 'USDT'] as Moneda[]) enReservas[mon] += porCuenta.get(q.id)?.[mon] ?? 0;
+    const porMoneda = { ARS: { total: 0, ahorrado: 0 }, USD: { total: 0, ahorrado: 0 }, USDT: { total: 0, ahorrado: 0 } };
+    for (const x of saldos) porMoneda[x.moneda] = { total: x.total, ahorrado: x.ahorrado };
+    return resumenSimple(porMoneda, enReservas, (v, m) => convertir(v, m, vista, cot));
+  }, [porAnio, cuentas, saldos, vista, cot]);
 
   const porciones: Porcion[] = useMemo(
     () => Object.entries(r.porCat).sort((a, b) => b[1] - a[1]).map(([label, valor]) => ({ label, valor, ...catInfo(label) })),
@@ -319,6 +324,22 @@ export default function Resumen() {
             <>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{etiquetaHero('Para gastar hoy')}{pastillaMoneda}</View>
               <View style={{ marginTop: 6 }}><Cifra texto={oculto ? '••••••' : $(quedaria.libreHoy)} color={quedaria.libreHoy < 0 ? c.gasto : c.text} /></View>
+              {/* Resumen simple: una sola línea con todo lo que tenés y lo apartado (ahorros y reservas de MP); el detalle está en /plata */}
+              <Pressable onPress={() => { tap(); router.push('/plata'); }} accessibilityRole="button" accessibilityLabel="Ver el detalle de tu plata">
+                <Text style={{ color: c.muted, fontSize: 13, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>
+                  {oculto ? 'Total •••• · Apartado ••••' : `Total ${$(simple.total)} · Apartado ${$(simple.apartado)}`} ›
+                </Text>
+              </Pressable>
+              {simple.monedas.some((x) => x.moneda !== 'ARS') && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                  {simple.monedas.map((x) => (
+                    <View key={x.moneda} style={{ backgroundColor: c.card2, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
+                      <Text style={{ color: c.text, fontSize: 12, fontWeight: '600' }} numberOfLines={1}>{x.moneda} {oculto ? '••••' : moneyCorto(x.disponible, x.moneda)}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+              {simple.sinCotizacion.length > 0 && <Text style={{ color: c.aviso, fontSize: 12, marginTop: 4 }}>{simple.sinCotizacion.join(' y ')}: sin cotización, no suma al total</Text>}
               {/* En cero o en rojo, una ayuda tranquila en vez de un número alarmante solo */}
               {quedaria.libreHoy <= 0 && (
                 <Text style={{ color: c.muted, fontSize: 13, marginTop: 4, lineHeight: 18 }}>
@@ -335,7 +356,7 @@ export default function Resumen() {
         {/* 2. Todo lo demás son tarjetas que se pueden ocultar y ordenar ("Personalizar Inicio", o el ícono del encabezado) */}
         <Tablero id="inicio" unaColumna editarAbajo editando={personalizando} onEditando={setPersonalizando} etiquetaEditar="Personalizar Inicio"
           ocultosPorDefecto={['tuplata']}
-          ordenPorDefecto={['autos', 'sugerencias', 'transferencias', 'accesos', 'ultimos', 'balance', 'torta', 'alertas', 'presupuestos', 'cuotas', 'monedas', 'total', 'efectivo', 'reservas', 'proyeccion', 'deudas', 'planificados', 'recurrentes', 'datos', 'efvsdig', 'tuplata']}>
+          ordenPorDefecto={['autos', 'sugerencias', 'transferencias', 'accesos', 'ultimos', 'balance', 'torta', 'alertas', 'presupuestos', 'cuotas', 'monedas', 'total', 'efectivo', 'proyeccion', 'deudas', 'planificados', 'recurrentes', 'datos', 'efvsdig', 'tuplata']}>
         <Bloque id="autos" nombre="Se anotaron solos"><AnotadosHoy /></Bloque>
         <Bloque id="sugerencias" nombre="Yuro te sugiere"><SugerenciaInicio /></Bloque>
         {(!!par || depositos.length > 0) && (
@@ -441,7 +462,7 @@ export default function Resumen() {
           <Text style={{ color: totalTodo < 0 ? c.gasto : c.text, fontSize: 38, fontWeight: '700', letterSpacing: -1, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>
             {oculto ? '••••••' : $(totalTodo)}
           </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
             <Pastilla texto={`${r.libre >= 0 ? '+' : '−'}${oculto ? '••••' : $(Math.abs(r.libre))} este mes`} positivo={r.libre >= 0} />
             {(cot.USD > 0 || cot.USDT > 0) && <Text style={s.sub}>{cot.USD > 0 ? `USD ${money(cot.USD)}` : ''}{cot.USD > 0 && cot.USDT > 0 ? ' · ' : ''}{cot.USDT > 0 ? `USDT ${money(cot.USDT)}` : ''}</Text>}
           </View>
@@ -453,7 +474,7 @@ export default function Resumen() {
 
         {!esFuturo && (efectivoTotal !== 0 || digitalTotal !== 0) && (
           <Bloque id="efectivo" nombre="Efectivo y digital">
-          <Link href="/efectivo" asChild>
+          <Link href="/cuentas" asChild>
             <Pressable onPress={() => tap()} style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
               <View style={{ flex: 1, backgroundColor: c.card, borderRadius: 14, padding: 12 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icono nombre="billete" color={c.ingreso} size={16} /><Text style={s.sub}>Efectivo</Text></View>
@@ -473,7 +494,7 @@ export default function Resumen() {
           <Bloque id="monedas" nombre="Mis monedas">
         {/* Tu dinero por moneda */}
         <Card>
-          <Seccion t="Mis monedas" sub={mes === mesActual() ? 'Lo que tenés hoy en cada moneda' : undefined} accion="Ajustar" ruta="/saldos" />
+          <Seccion t="Mis monedas" sub={mes === mesActual() ? 'Lo que tenés hoy en cada moneda' : undefined} accion="Ajustar" ruta="/cuentas?ver=moneda" />
           {visibles.map((x, i) => (
             <View key={x.moneda} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
               <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.card2, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
@@ -493,31 +514,8 @@ export default function Resumen() {
             </View>
           ))}
         </Card>
-        <Tip id="saldos" emoji="👛">Acá ves cuánto tenés en cada moneda, sumando todo lo del año. Para que coincida con tu plata real, tocá “Ajustar” y cargá cuánto tenías de cada moneda el 1 de enero.</Tip>
+        <Tip id="saldos" emoji="👛">Acá ves cuánto tenés en cada moneda, sumando todo lo del año. Para que coincida con tu plata real, tocá “Ajustar”: se abre Cuentas › Por moneda, donde cargás cuánto tenés hoy de cada moneda.</Tip>
           </Bloque>
-        )}
-
-        {/* Reservas */}
-        {estadosReservas.length > 0 && (
-        <Bloque id="reservas" nombre="Reservas">
-          <Link href="/reservas" asChild>
-            <Pressable onPress={() => tap()} style={s.card}>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                <View style={{ flex: 1 }}><Titulo t="Reservas" sub={`Reservado: ${$(estadosReservas.reduce((a, e) => a + conv(Math.max(e.queda, 0), e.reserva.moneda), 0))}`} /></View>
-                <Text style={{ color: c.accent, fontWeight: '700' }}>Ver ›</Text>
-              </View>
-              {estadosReservas.slice(0, 4).map((e) => (
-                <View key={e.reserva.id} style={{ marginTop: 8 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <Text style={{ color: c.text }}>{e.reserva.nombre}</Text>
-                    <Text style={{ color: e.queda < 0 ? c.gasto : c.muted, fontSize: 12 }}>queda {money(e.queda, e.reserva.moneda)} de {money(e.reserva.monto, e.reserva.moneda)}</Text>
-                  </View>
-                  <Barra valor={e.reserva.monto ? Math.min(100, (e.gastado / e.reserva.monto) * 100) : 100} color={e.queda < 0 ? c.gasto : c.reserva} alto={6} />
-                </View>
-              ))}
-            </Pressable>
-          </Link>
-        </Bloque>
         )}
 
         {mostrarProyeccion && (
@@ -525,7 +523,7 @@ export default function Resumen() {
           <Card style={{ borderColor: (quedaria.queda < 0 ? c.gasto : c.ingreso) + '55', paddingVertical: 20 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <Text style={{ color: c.muted, fontSize: 14, fontWeight: '600' }}>Tu plata</Text>
-              <Link href="/efectivo" asChild>
+              <Link href="/cuentas" asChild>
                 <Pressable onPress={() => tap()} hitSlop={8}><Text style={{ color: c.accent, fontSize: 12, fontWeight: '600' }}>Ver por cuenta ›</Text></Pressable>
               </Link>
             </View>

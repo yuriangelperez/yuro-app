@@ -79,6 +79,7 @@ export default function Root() {
       await generarRecurrentes();
       if (!useFinanzas.getState().nubeUid) await useFinanzas.getState().completarCuentas();
       await procesarNotificaciones().catch(() => {}); // en Android: notificaciones de bancos → movimientos
+      await useFinanzas.getState().unirTransferenciasPropias().catch(() => {}); // Mercado Pago → otro banco propio: egreso + aviso = una transferencia
       await useFinanzas.getState().aplicarReglas().catch(() => {}); // las reglas por palabra clasifican lo que llegó sin categoría
       await useFinanzas.getState().conciliarPlanificados(); // lo esperado que ya llegó queda como cumplido
     };
@@ -107,7 +108,6 @@ export default function Root() {
           <Stack.Screen name="planificados" options={{ title: 'Planificados', headerShown: false }} />
           <Stack.Screen name="reglas" options={{ title: 'Reglas automáticas', headerShown: false }} />
           <Stack.Screen name="categorias" options={{ title: 'Categorías' }} />
-          <Stack.Screen name="reservas" options={{ title: 'Reservas', headerShown: false }} />
           <Stack.Screen name="ia" options={{ title: 'Sugerencias', headerShown: false }} />
           <Stack.Screen name="patrimonio" options={{ title: 'Patrimonio', headerShown: false }} />
           <Stack.Screen name="deudas" options={{ title: 'Deudas', headerShown: false }} />
@@ -118,6 +118,7 @@ export default function Root() {
           <Stack.Screen name="recurrentes" options={{ title: 'Recurrentes', headerShown: false }} />
           <Stack.Screen name="recurrente" options={{ presentation: 'modal', title: 'Recurrente' }} />
           <Stack.Screen name="avisos" options={{ title: 'Lectura de avisos' }} />
+          <Stack.Screen name="apps-avisos" options={{ title: 'Apps que se leen' }} />
           <Stack.Screen name="aviso" options={{ headerShown: false, animation: 'none' }} />
         </Stack.Protected>
         {/* Rutas de regreso de Google y Mercado Pago (deep links): siempre disponibles, solo redirigen.
